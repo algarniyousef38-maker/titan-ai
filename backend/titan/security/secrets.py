@@ -45,3 +45,30 @@ def redact(text: str, secrets: list[str]) -> str:
         if s:
             text = text.replace(s, "***")
     return text
+
+
+class RedactingFilter:
+    """logging.Filter that scrubs registered secret values and common
+    credential patterns from every record before it is emitted."""
+
+    import re as _re
+    _PATTERNS = [_re.compile(r"(?i)(signature|api[_-]?key|x-mbx-apikey|token|secret|password)=([^&\s]+)"),
+                 _re.compile(r"(?i)(x-api-key|authorization|x-mbx-apikey)(['\"]?\s*[:=]\s*['\"]?)([^'\"\s,}]+)")]
+
+    def __init__(self, secret_values: list[str] | None = None):
+        self._values = [v for v in (secret_values or []) if v]
+
+    def add(self, value: str) -> None:
+        if value:
+            self._values.append(value)
+
+    def scrub(self, text: str) -> str:
+        text = redact(text, self._values)
+        text = self._PATTERNS[0].sub(lambda m: f"{m.group(1)}=***", text)
+        text = self._PATTERNS[1].sub(lambda m: f"{m.group(1)}{m.group(2)}***", text)
+        return text
+
+    def filter(self, record) -> bool:
+        record.msg = self.scrub(record.getMessage())
+        record.args = ()
+        return True

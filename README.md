@@ -12,12 +12,14 @@ are verified on the owner's machine.
 | Path | What |
 |---|---|
 | `scripts/inspect-windows.ps1` | Phase 1: read-only Windows environment inspection |
+| `scripts/smoke_test_connectors.py` | Read-only live check of Binance public data and SAHMK |
+| `docs/SECURITY_AUDIT.md` | Phase 3 dependency and security audit |
 | `docs/ARCHITECTURE.md` | System design, trust boundary, hard caps, phase gates |
 | `docs/decisions/` | Architecture decision records (five-reviewer process) |
 | `docs/PHASE_REPORT.md` | What each phase delivered, test results, next step |
 | `db/schema.sql` | PostgreSQL 16 schema with DB-level cap and append-only guards |
 | `db/tests/test_constraints.sql` | Constraint checks to run on a scratch DB |
-| `backend/titan/` | Python core: domain, config caps, risk engine, sessions, adapters, gateway |
+| `backend/titan/` | Python core: domain, config caps, risk engine, sessions, adapters, gateway, research (indicators, backtester) |
 | `backend/tests/` | pytest suite |
 
 ## Run the tests (Windows PowerShell)
@@ -26,7 +28,8 @@ are verified on the owner's machine.
 cd backend
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
+pip install -r requirements.txt
+pip install -e .
 pytest -q
 ```
 
