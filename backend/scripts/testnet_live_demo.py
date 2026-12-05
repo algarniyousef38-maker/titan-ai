@@ -74,9 +74,14 @@ def main() -> int:
     from titan.execution.gateway import ExecutionGateway
     from titan.adapters.notify import MemoryNotifier
     total = Decimal(0)
+    last_buy = None
     for i in range(1, args.rounds + 1):
         say()
         say(f"--- round {i}/{args.rounds} ---")
+        if last_buy is not None and time.time() - last_buy < 62:
+            say("waiting for the risk engine's 60-second duplicate-order window to pass...")
+            while time.time() - last_buy < 62:
+                time.sleep(2)
         now = datetime.now(timezone.utc)
         q = bn.get_quote(inst)
         say(f"price: bid {q.bid} / ask {q.ask}")
@@ -91,6 +96,7 @@ def main() -> int:
         if not (r.event and r.event.status == OrderStatus.FILLED):
             say(f"BUY not done: {r.decision.reasons or (r.event.message if r.event else '')}")
             break
+        last_buy = time.time()
         say(f"risk engine: APPROVED ({len(r.decision.checks_passed)} checks passed)")
         entry = r.event.avg_fill_price
         say(f"BOUGHT {r.event.filled_qty} BTC @ {entry:.2f}  (Binance order #{r.event.broker_order_id}, "
