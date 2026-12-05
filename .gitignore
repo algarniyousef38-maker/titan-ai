@@ -8,3 +8,4 @@ config/local*.toml
 titan-env-report.json
 node_modules/
 .next/
+*.egg-info/
