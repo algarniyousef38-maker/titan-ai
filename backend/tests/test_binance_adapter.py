@@ -212,8 +212,11 @@ def test_testnet_check_script_flow_against_fake_exchange():
     f.on("POST", "/api/v3/order", post)
     f.on("DELETE", "/api/v3/order", 200, {"orderId": 1, "status": "CANCELED", "executedQty": "0",
                                           "cummulativeQuoteQty": "0"})
+    f.on("GET", "/api/v3/klines", 200, [[1764936000000, "1", "2", "0.5", "1.5", "10", 1764936059999, "15", 3, "5", "7", "0"]])
+    f.on("GET", "/api/v3/openOrders", lambda q: (200, [{"clientOrderId": c} for c in
+                                                     [p["newClientOrderId"] for p in placed if p["type"] == "LIMIT"]]))
     lines = []
-    assert mod.run(a, fill=True, out=lines.append, now=lambda: NOW), lines
+    assert mod.run(a, stage="fill", out=lines.append, now=lambda: NOW), lines
     assert [(q["side"], q["type"]) for q in placed] == [("BUY", "LIMIT"), ("BUY", "MARKET"), ("SELL", "MARKET")]
     assert D(placed[0]["price"]) == D("81000.00")
     assert all(c[1] == "https://testnet.binance.vision" for c in f.calls)
@@ -231,3 +234,47 @@ def test_testnet_public_check_needs_no_keys():
     lines = []
     assert mod.run_public(a, out=lines.append), lines
     assert not any("X-MBX-APIKEY" in c[4] for c in f.calls)
+
+
+def _load_script(name):
+    import importlib.util, pathlib
+    p = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "binance_testnet_check.py"
+    spec = importlib.util.spec_from_file_location(name, p)
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    return mod
+
+
+def test_check_stage_sends_no_order_and_risk_blocks_bad_orders():
+    mod = _load_script("btc_check3")
+    a, f = adapter()
+    f.on("GET", "/api/v3/time", 200, {"serverTime": int(NOW.timestamp() * 1000)})
+    f.on("GET", "/api/v3/klines", 200, [[1764936000000, "1", "2", "0.5", "1.5", "10", 1764936059999, "15", 3, "5", "7", "0"]])
+    f.on("GET", "/api/v3/openOrders", 200, [])
+    lines = []
+    assert mod.run(a, stage="check", out=lines.append, now=lambda: NOW), lines
+    assert not any(c[0] in ("POST", "DELETE") for c in f.calls)
+    text = "\n".join(lines)
+    for label in ("testnet only", "risk engine approves", "risk engine blocks no stop-loss",
+                  "risk engine blocks too large", "risk engine blocks live order"):
+        assert f"[PASS] {label}" in text, text
+    assert "No order was sent" in text
+
+
+def test_check_stops_before_orders_when_a_check_fails():
+    mod = _load_script("btc_check4")
+    a, f = adapter()
+    f.on("GET", "/api/v3/time", 200, {"serverTime": int(NOW.timestamp() * 1000) + 60_000})  # 60 s clock skew
+    f.on("GET", "/api/v3/klines", 200, [])
+    f.on("GET", "/api/v3/openOrders", 200, [])
+    lines = []
+    assert not mod.run(a, stage="fill", out=lines.append, now=lambda: NOW)
+    assert not any(c[0] in ("POST", "DELETE") for c in f.calls)
+    assert "FAILED at" in lines[-1]
+
+
+def test_env_file_parser(tmp_path):
+    mod = _load_script("btc_check5")
+    p = tmp_path / ".env"
+    p.write_text('# c\nBINANCE_TESTNET_API_KEY = "abc"\n\nBINANCE_TESTNET_API_SECRET=def\n', encoding="utf-8")
+    assert mod.read_env_file(p) == {"BINANCE_TESTNET_API_KEY": "abc", "BINANCE_TESTNET_API_SECRET": "def"}
+    assert mod.read_env_file(tmp_path / "missing") == {}

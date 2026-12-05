@@ -392,6 +392,12 @@ class BinanceAdapter(BrokerAdapter, MarketDataAdapter):
                               f"cancel rejected: {e.code} {e.msg}")
         return self._event(client_order_id, body)  # type: ignore[arg-type]
 
+    def open_orders(self, instrument: Instrument) -> list[dict]:
+        """Open orders on one symbol (read-only). Returned as Binance sends them."""
+        self._require()
+        return self._request("GET", "/api/v3/openOrders", {"symbol": self._symbol(instrument)},
+                             signed=True)  # type: ignore[return-value]
+
     def query_order(self, client_order_id: str) -> OrderEvent:
         """For the reconciler: current state of an order we placed."""
         self._require()
