@@ -91,7 +91,8 @@ Review history: see `docs/decisions/ADR-001-architecture-review.md`.
 | Saudi equities (TASI/Nomu) | SAHMK API (data only; plan-gated realtime/depth) | No verified authorized broker API. IBKR advertises Saudi Exchange access as a trading permission; eligibility for the owner's account not yet confirmed | Data: not configured · Execution: **disabled** |
 | US equities | IBKR TWS API (needs market-data subscriptions) | IBKR | Not configured |
 | US options | IBKR | IBKR, ≤100 SAR bucket | Not configured |
-| Crypto spot / USD-M futures | Binance official API | Binance (testnet for paper) | Not configured |
+| Crypto spot | Binance official API | Binance (Spot Test Network for paper) | Adapter implemented; awaiting first testnet run |
+| Crypto USD-M futures | Binance official API | Binance | Not wired |
 | FX | TBD verified provider | TBD verified broker | Not selected |
 | News / disclosures / macro | Saudi Exchange disclosures, SEC EDGAR, central-bank sites, licensed news | — | Phase 4 |
 

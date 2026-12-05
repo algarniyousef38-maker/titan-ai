@@ -37,7 +37,8 @@ Defender and firewall state.
 | Saudi broker execution | **Disabled** — no verified authorized API | — |
 | IBKR Saudi access | To check on owner's account (trading permission "Stocks › Saudi Arabia") | https://www.interactivebrokers.com/en/trading/saudi-exchange.php |
 | IBKR (US, options) | Interface; paper/live ports separated | TWS API docs |
-| Binance | Interface; key-restriction gate implemented | Binance developer docs |
+| Binance Spot | Adapter implemented (testnet for paper, fixed base URLs, HMAC signing, exchange filters, 4xx = rejected / 5xx = unknown). Tested against documented response shapes only; **not yet run against the real testnet** (sandbox has no route to Binance) | https://developers.binance.com/docs/binance-spot-api-docs |
+| Binance USD-M futures | Not wired | — |
 | FX | No provider selected | — |
 
 ### Missing dependencies
@@ -47,6 +48,12 @@ Defender and firewall state.
 - Binance testnet keys (paper) — and confirmation Binance is available in the owner's jurisdiction
 - SAHMK plan and API key; data licence terms
 - Decision on capital split across markets (see ADR-001)
+
+## Phase 4 — Binance Spot testnet adapter · **code done, waiting on owner run**
+
+- `backend/titan/adapters/binance.py`, tests in `backend/tests/test_binance_adapter.py`
+- Owner check: `python scripts/binance_testnet_check.py` (add `--fill` for a market buy/sell round trip)
+- Testnet has no `/sapi`, so the apiRestrictions gate applies to live keys only; testnet funds cannot be withdrawn
 
 ## Next executable step
 
