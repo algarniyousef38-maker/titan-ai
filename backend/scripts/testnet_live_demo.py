@@ -33,6 +33,10 @@ from titan.security.keys import load_testnet_keys  # noqa: E402
 LOG = BACKEND / "data" / "demo_log.txt"
 
 
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 def _down(x: Decimal, step: Decimal) -> Decimal:
     return (x / step).to_integral_value(ROUND_DOWN) * step
 
@@ -82,7 +86,7 @@ def main() -> int:
             say("waiting for the risk engine's 60-second duplicate-order window to pass...")
             while time.time() - last_buy < 62:
                 time.sleep(2)
-        now = datetime.now(timezone.utc)
+        now = _now()
         q = bn.get_quote(inst)
         say(f"price: bid {q.bid} / ask {q.ask}")
         engine = runner._engine(now, q.bid)
@@ -111,7 +115,7 @@ def main() -> int:
             say(f"   holding... bid {b:.2f}  unrealized {pnl:+.4f} USDT" + ("  STOP HIT" if b <= stop else ""))
             if b <= stop:
                 break
-        now = datetime.now(timezone.utc)
+        now = _now()
         q = bn.get_quote(inst)
         engine = runner._engine(now, q.bid)
         gw = ExecutionGateway(engine, {runner.cfg.account_id: bn}, MemoryNotifier(), lambda k, p: None)

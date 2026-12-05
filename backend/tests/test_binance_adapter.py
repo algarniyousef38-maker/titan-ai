@@ -283,7 +283,6 @@ def test_env_file_parser(tmp_path):
 def test_my_trades_and_demo_script_against_fake(tmp_path, monkeypatch):
     import importlib.util, pathlib
     a, f = adapter()
-    a._clock = lambda: datetime.now(timezone.utc)  # the demo uses wall-clock time
     f.on("GET", "/api/v3/myTrades", 200, [{"symbol": "BTCUSDT", "id": 1, "orderId": 7, "price": "90000.10",
                                            "qty": "0.00016", "commission": "0.0000001", "commissionAsset": "BTC",
                                            "time": 1764936000000, "isBuyer": True}])
@@ -300,8 +299,16 @@ def test_my_trades_and_demo_script_against_fake(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "load_testnet_keys", lambda b: (KEY, SECRET, "test"))
     monkeypatch.setattr(mod, "BinanceAdapter", lambda env, k, s: a)
     monkeypatch.setattr(mod.time, "sleep", lambda s: None)
-    t = iter(range(0, 10_000, 3))
-    monkeypatch.setattr(mod.time, "time", lambda: next(t))
+    fake = {"t": 0}
+
+    def tick():
+        fake["t"] += 3
+        return fake["t"]
+    monkeypatch.setattr(mod.time, "time", tick)
+    from datetime import timedelta as _td
+    clock = lambda: NOW + _td(seconds=fake["t"])  # noqa: E731
+    monkeypatch.setattr(mod, "_now", clock)
+    a._clock = clock
     monkeypatch.setattr("sys.argv", ["demo", "--rounds", "2", "--hold", "5"])
     assert mod.main() == 0
     log = (tmp_path / "data" / "demo_log.txt").read_text()
