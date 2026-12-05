@@ -1,4 +1,4 @@
-"""Run the EMA-cross + ATR-stop strategy on the Binance Spot TESTNET (play money).
+"""Run the EMA-cross + ATR-stop strategy (4h bars by default) on the Binance Spot TESTNET (play money).
 
 Every order goes through the risk engine and gateway. The bot only trades its
 own position (sized from a 1,000 SAR automation allocation: 1% risk per trade,
@@ -26,7 +26,7 @@ sys.path.insert(0, str(BACKEND))
 
 from titan.adapters.binance import BASE_URLS, BinanceAdapter  # noqa: E402
 from titan.domain.models import Environment, Market  # noqa: E402
-from titan.execution.runner import StrategyRunner  # noqa: E402
+from titan.execution.runner import RunnerConfig, StrategyRunner  # noqa: E402
 from titan.research.strategy import EmaCrossAtr  # noqa: E402
 from titan.security.keys import load_testnet_keys  # noqa: E402
 
@@ -42,6 +42,8 @@ def main() -> int:
     g.add_argument("--status", action="store_true")
     g.add_argument("--flatten", action="store_true")
     g.add_argument("--reset-kill-switch", action="store_true")
+    ap.add_argument("--interval", choices=["1h", "4h", "1d"], default="4h",
+                    help="bar size (default 4h: the only EMA setting that held up out-of-sample)")
     args = ap.parse_args()
 
     if args.status:
@@ -76,7 +78,7 @@ def main() -> int:
             f.write(line + "\n")
 
     strategy = EmaCrossAtr()
-    runner = StrategyRunner(bn, strategy, STATE, log=log)
+    runner = StrategyRunner(bn, strategy, STATE, RunnerConfig(interval=args.interval), log=log)
     log(f"--- testnet bot start: {strategy.version} on BTCUSDT {runner.cfg.interval}, "
         f"{bn.base_url}, keys from {where}")
     if args.flatten:

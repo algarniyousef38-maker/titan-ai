@@ -337,7 +337,8 @@ class BinanceAdapter(BrokerAdapter, MarketDataAdapter):
         return OrderEvent(client_order_id, str(body.get("orderId")) if body.get("orderId") is not None else None,
                           _STATUS.get(body.get("status", ""), OrderStatus.SUBMITTED), executed, avg, ts,
                           self.environment, self.environment == Environment.PAPER, message or body.get("status", ""),
-                          {k: v for k, v in body.items() if k != "fills"})
+                          {**{k: v for k, v in body.items() if k != "fills"},
+                           "commission": [(f.get("commission"), f.get("commissionAsset")) for f in body.get("fills", [])]})
 
     def _rejected(self, order: OrderRequest, msg: str) -> OrderEvent:
         return OrderEvent(order.client_order_id, None, OrderStatus.REJECTED, Decimal("0"), None, self._clock(),
@@ -395,6 +396,12 @@ class BinanceAdapter(BrokerAdapter, MarketDataAdapter):
         """Open orders on one symbol (read-only). Returned as Binance sends them."""
         self._require()
         return self._request("GET", "/api/v3/openOrders", {"symbol": self._symbol(instrument)},
+                             signed=True)  # type: ignore[return-value]
+
+    def my_trades(self, instrument: Instrument, limit: int = 20) -> list[dict]:
+        """The account's most recent fills on one symbol, as Binance reports them."""
+        self._require()
+        return self._request("GET", "/api/v3/myTrades", {"symbol": self._symbol(instrument), "limit": str(limit)},
                              signed=True)  # type: ignore[return-value]
 
     def query_order(self, client_order_id: str) -> OrderEvent:
