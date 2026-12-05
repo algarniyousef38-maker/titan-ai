@@ -1,0 +1,17 @@
+[project]
+name = "titan"
+version = "0.1.0"
+description = "TITAN AI - multi-market research and risk-controlled trading OS (paper-first)"
+requires-python = ">=3.11"
+dependencies = [
+  "tzdata>=2024.1",       # IANA timezones on Windows (zoneinfo has no system db there)
+  "keyring>=25",          # Windows Credential Manager backend
+]
+
+[project.optional-dependencies]
+api = ["fastapi>=0.115", "uvicorn>=0.30", "pydantic>=2.7", "psycopg[binary]>=3.2", "redis>=5"]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

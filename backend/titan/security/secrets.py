@@ -1,0 +1,47 @@
+"""Secret storage backed by the OS credential store.
+
+On Windows, `keyring` uses Windows Credential Manager. Secrets are never
+logged, never returned in reprs, and never passed to model prompts: the
+agent layer only ever receives `SecretStore.has()` booleans.
+"""
+from __future__ import annotations
+
+from typing import Protocol
+
+SERVICE = "titan-ai"
+
+
+class _Backend(Protocol):
+    def get_password(self, service: str, username: str) -> str | None: ...
+    def set_password(self, service: str, username: str, password: str) -> None: ...
+
+
+class SecretStore:
+    def __init__(self, backend: _Backend | None = None):
+        if backend is None:
+            import keyring  # imported lazily so tests run without it
+            backend = keyring
+        self._b = backend
+
+    def has(self, name: str) -> bool:
+        return self._b.get_password(SERVICE, name) is not None
+
+    def get(self, name: str) -> str:
+        v = self._b.get_password(SERVICE, name)
+        if v is None:
+            raise KeyError(f"secret '{name}' is not set")
+        return v
+
+    def set(self, name: str, value: str) -> None:
+        self._b.set_password(SERVICE, name, value)
+
+    def __repr__(self) -> str:
+        return "SecretStore(<redacted>)"
+
+
+def redact(text: str, secrets: list[str]) -> str:
+    """Remove any known secret values from text before logging."""
+    for s in secrets:
+        if s:
+            text = text.replace(s, "***")
+    return text

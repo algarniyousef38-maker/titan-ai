@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.env
+*.env
+config/local*.toml
+titan-env-report.json
+node_modules/
+.next/
