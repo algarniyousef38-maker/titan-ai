@@ -93,3 +93,27 @@ def test_strategy_runs_end_to_end_on_trend():
 def test_bad_params():
     with pytest.raises(ValueError):
         EmaCrossAtr(fast=50, slow=20)
+
+
+def test_other_strategy_families_run():
+    import math
+    from titan.research.strategy import DonchianBreakout, Rsi2MeanReversion, TrendFilteredEma
+    closes = [D(str(round(100 + 20 * math.sin(i / 15) + i * 0.2, 2))) for i in range(700)]
+    b = bars_from(closes)
+    rising = bars_from([D(str(round(100 + 10 * math.sin(i / 5) + i * 0.5, 2))) for i in range(700)])
+    for s, data in ((DonchianBreakout(), b), (TrendFilteredEma(fast=5, slow=20, trend_n=50), rising),
+                    (Rsi2MeanReversion(trend_n=50), b)):
+        r = run_backtest(data, s)
+        assert len(r.trades) > 0, s.version
+
+
+def test_resample_4h():
+    import importlib.util, pathlib, sys
+    p = pathlib.Path(__file__).resolve().parents[1] / "scripts"
+    sys.path.insert(0, str(p))
+    spec = importlib.util.spec_from_file_location("rs", p / "research_strategies.py")
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    b = bars_from([D(x) for x in range(100, 124)])
+    r = mod.resample(b, 4)
+    assert len(r) == 6 and r[0].open == b[0].open and r[0].close == b[3].close
+    assert r[0].high == max(x.high for x in b[:4])
