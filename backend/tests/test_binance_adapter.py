@@ -217,3 +217,17 @@ def test_testnet_check_script_flow_against_fake_exchange():
     assert [(q["side"], q["type"]) for q in placed] == [("BUY", "LIMIT"), ("BUY", "MARKET"), ("SELL", "MARKET")]
     assert D(placed[0]["price"]) == D("81000.00")
     assert all(c[1] == "https://testnet.binance.vision" for c in f.calls)
+
+
+def test_testnet_public_check_needs_no_keys():
+    import importlib.util, pathlib
+    p = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "binance_testnet_check.py"
+    spec = importlib.util.spec_from_file_location("btc_check2", p)
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    _, f = adapter()
+    f.on("GET", "/api/v3/time", 200, {"serverTime": int(NOW.timestamp() * 1000)})
+    f.on("GET", "/api/v3/klines", 200, [[1764936000000, "1", "2", "0.5", "1.5", "10", 1764936059999, "15", 3, "5", "7", "0"]])
+    a = BinanceAdapter(Environment.PAPER, transport=f, clock=lambda: NOW)
+    lines = []
+    assert mod.run_public(a, out=lines.append), lines
+    assert not any("X-MBX-APIKEY" in c[4] for c in f.calls)

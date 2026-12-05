@@ -8,7 +8,8 @@ What it does
    and execution gateway (it rests on the book), then cancels it.
 4. With --fill: buys ~15 USDT of BTC at market, then sells it back.
 
-Run from backend/:   python scripts/binance_testnet_check.py [--fill] [--forget-keys]
+Run from backend/:   python scripts/binance_testnet_check.py [--public | --fill] [--forget-keys]
+--public needs no keys: it only checks the testnet's public market data.
 """
 from __future__ import annotations
 
@@ -44,6 +45,22 @@ def _down(x: Decimal, step: Decimal) -> Decimal:
 
 def _cid() -> str:
     return "titan-" + uuid.uuid4().hex[:20]
+
+
+def run_public(bn: BinanceAdapter, out=print) -> bool:
+    """No keys needed: checks the testnet's public endpoints against the adapter."""
+    out(f"[1] testnet {bn.base_url}, server time {bn.heartbeat().isoformat()}")
+    q = bn.get_quote(BTC)
+    out(f"[2] BTCUSDT bid {q.bid} / ask {q.ask} (spread {q.spread_bps:.1f} bps)")
+    end = datetime.now(timezone.utc)
+    from datetime import timedelta
+    bars = bn.get_bars(BTC, "1m", end - timedelta(minutes=10), end)
+    out(f"[3] {len(bars)} one-minute bars, last close {bars[-1].close if bars else None}")
+    f = bn.symbol_filters(BTC.symbol)
+    out(f"[4] filters: tick {f.tick_size}, step {f.step_size}, minQty {f.min_qty}, minNotional {f.min_notional}")
+    ok = q.bid > 0 and q.ask >= q.bid and len(bars) > 0
+    out("RESULT: " + ("OK, public testnet endpoints work" if ok else "FAILED, see the lines above"))
+    return ok
 
 
 def run(bn: BinanceAdapter, fill: bool, out=print, now=lambda: datetime.now(timezone.utc)) -> bool:
@@ -119,8 +136,15 @@ def run(bn: BinanceAdapter, fill: bool, out=print, now=lambda: datetime.now(time
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--fill", action="store_true", help="also buy ~15 USDT of BTC at market and sell it back")
+    ap.add_argument("--public", action="store_true", help="no keys: check public testnet endpoints only")
     ap.add_argument("--forget-keys", action="store_true", help="delete the stored testnet keys and exit")
     args = ap.parse_args()
+    if args.public:
+        try:
+            return 0 if run_public(BinanceAdapter(Environment.PAPER)) else 1
+        except Exception as e:
+            print(f"ERROR: {type(e).__name__}: {e}")
+            return 1
     import getpass
     import keyring
     from titan.security.secrets import SERVICE, SecretStore
