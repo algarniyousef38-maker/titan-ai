@@ -9,3 +9,4 @@ titan-env-report.json
 node_modules/
 .next/
 *.egg-info/
+backend/data/

@@ -26,7 +26,6 @@ import hashlib
 import hmac
 import json
 import re
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -39,7 +38,7 @@ from titan.adapters.base import (
     AdapterNotConfigured, AdapterStatus, Bar, BrokerAdapter, Capabilities, MarketDataAdapter, OrderEvent, OrderStatus,
 )
 from titan.domain.models import (
-    AccountSnapshot, Environment, Instrument, Market, OrderRequest, OrderType, Position, Quote, Side,
+    AccountSnapshot, Environment, Instrument, Market, OrderRequest, OrderType, Position, Quote,
 )
 
 BASE_URLS = {
