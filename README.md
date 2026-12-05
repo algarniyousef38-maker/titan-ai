@@ -21,6 +21,8 @@ are verified on the owner's machine.
 | `db/tests/test_constraints.sql` | Constraint checks to run on a scratch DB |
 | `backend/titan/` | Python core: domain, config caps, risk engine, sessions, adapters, gateway, research (indicators, backtester) |
 | `backend/tests/` | pytest suite |
+| `backend/titan/api/` | Read-only FastAPI for the dashboard (GET only) |
+| `frontend/` | Next.js dashboard, Arabic/English, paper-only (see `frontend/README.md`) |
 
 ## Run the tests (Windows PowerShell)
 
