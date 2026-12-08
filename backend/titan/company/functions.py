@@ -1,0 +1,253 @@
+"""The work each role actually does. One handler per `function` key.
+
+Handlers that need a data source the owner has not configured return
+status="blocked" with the reason. They never invent output.
+"""
+from __future__ import annotations
+
+import hashlib
+import inspect
+import json
+import socket
+from datetime import datetime, timezone
+
+from titan import config as caps
+from titan.company.review import review_lens
+from titan.company.workforce import TaskResult
+from titan.research import quant as Q
+
+
+def _f(bars):
+    return ([float(b.open) for b in bars], [float(b.high) for b in bars], [float(b.low) for b in bars],
+            [float(b.close) for b in bars])
+
+
+def caps_fingerprint() -> str:
+    """Hash of the hard-cap source. Security compares it to the value pinned
+    at first start; any change engages the kill switch."""
+    src = inspect.getsource(caps)
+    return hashlib.sha256(src.encode()).hexdigest()[:16]
+
+
+def build_handlers(rt) -> dict:
+    """rt is the CompanyRuntime (feeds, store, router, registry, risk...)."""
+
+    def ok(fn, data, summary):
+        return TaskResult(fn, None, "ok", data, summary=summary)
+
+    def blocked(fn, why):
+        return TaskResult(fn, None, "blocked", {"reason": why}, summary=f"blocked: {why}")
+
+    # ---------------------------------------------------------- market
+    def market_scan(symbol: str):
+        q = rt.binance.quote(symbol)
+        rt.quotes[symbol] = q
+        return ok("market.scan", {"symbol": symbol, "bid": str(q.bid), "ask": str(q.ask),
+                                  "spread_bps": float(q.spread_bps), "ts": q.ts.isoformat()},
+                  f"{symbol} bid {float(q.bid):.6g} ask {float(q.ask):.6g}")
+
+    def klines(symbol):
+        bars = rt.binance.klines(symbol, rt.interval, 1000)
+        rt.bars[symbol] = bars
+        return bars
+
+    def data_quality(symbol: str):
+        bars = klines(symbol)
+        issues = []
+        if len(bars) < 200:
+            issues.append(f"only {len(bars)} bars")
+        step = rt.interval_s
+        gaps = sum(1 for a, b in zip(bars, bars[1:]) if (b.ts - a.ts).total_seconds() != step)
+        if gaps:
+            issues.append(f"{gaps} gaps")
+        age = (datetime.now(timezone.utc) - bars[-1].ts).total_seconds() if bars else 1e9
+        if age > 3 * step:
+            issues.append(f"last bar {age/60:.0f} min old")
+        bad = sum(1 for b in bars if not (b.low <= b.open <= b.high and b.low <= b.close <= b.high))
+        if bad:
+            issues.append(f"{bad} malformed bars")
+        rt.bars_ok[symbol] = (not issues, "; ".join(issues))
+        return ok("data.quality", {"symbol": symbol, "bars": len(bars), "issues": issues},
+                  f"{symbol}: {len(bars)} bars, " + ("clean" if not issues else ", ".join(issues)))
+
+    def ta_indicators(symbol: str):
+        o, h, l, c = _f(rt.bars[symbol])
+        ind = Q.indicators(o, h, l, c)
+        return ok("ta.indicators", ind, f"{symbol} RSI {ind['rsi14']:.1f}" if ind["rsi14"] else symbol)
+
+    def ta_signal(symbol: str, params: dict):
+        o, h, l, c = _f(rt.bars[symbol])
+        s = Q.signal(Q.TrendParams(**params), h, l, c)
+        s["bar_ts"] = rt.bars[symbol][-1].ts.isoformat()
+        return ok("ta.signal", s, f"{symbol}: {s['action']} ({s.get('reason','')})")
+
+    def quant_stats(symbols: list[str]):
+        out = {s: Q.stats(_f(rt.bars[s])[3]) for s in symbols if s in rt.bars}
+        if len(symbols) >= 2 and symbols[0] in rt.bars and symbols[1] in rt.bars:
+            out["corr_" + symbols[0] + "_" + symbols[1]] = Q.correlation(_f(rt.bars[symbols[0]])[3], _f(rt.bars[symbols[1]])[3])
+        return ok("quant.stats", out, f"stats for {len(out)} series")
+
+    def ai_forecast(symbol: str):
+        fc = Q.forecast(_f(rt.bars[symbol])[3], horizon=24)
+        rt.forecasts[symbol] = fc
+        if "vol_horizon" not in fc:
+            return ok("ai.forecast", fc, f"{symbol}: {fc.get('status')}")
+        return ok("ai.forecast", fc, f"{symbol}: vol {fc['vol_horizon']:.2%}/24 bars, drift {fc['expected_move_pct']:+.2f}%, "
+                                     f"hist. direction hit {fc['direction_hit_rate'] or 0:.0%}")
+
+    def backtest(symbol: str, params: dict):
+        o, h, l, c = _f(rt.bars[symbol])
+        wf = Q.walk_forward(Q.TrendParams(**params), o, h, l, c, bars_per_year=rt.bars_per_year)
+        oos = wf["out_of_sample"]
+        return ok("quant.backtest", wf, f"{symbol} OOS: {oos['trades']} trades, ret {oos['total_return']:+.2%}, "
+                                        f"PF {min(oos['profit_factor'], 99):.2f}, DD {oos['max_drawdown']:.2%}")
+
+    # ------------------------------------------------------------ desks
+    def crypto_monitor(symbols: list[str]):
+        rows = []
+        for s in symbols:
+            q = rt.quotes.get(s)
+            b = rt.bars.get(s)
+            if q and b and len(b) > 96:
+                rows.append({"symbol": s, "mid": float(q.mid), "chg_24h": float(q.mid) / float(b[-96].close) - 1})
+        return ok("crypto.monitor", rows, ", ".join(f"{r['symbol']} {r['chg_24h']:+.2%}" for r in rows))
+
+    def us_monitor(symbols: list[str]):
+        rows, errs = [], []
+        for s in symbols:
+            try:
+                b = rt.stooq.bars(s)
+                rt.us_bars[s] = b
+                rows.append({"symbol": s, "close": float(b[-1].close), "date": b[-1].ts.date().isoformat(),
+                             "chg_1d": float(b[-1].close / b[-2].close - 1), "delayed": True})
+            except Exception as e:  # noqa: BLE001
+                errs.append(f"{s}: {e}")
+        if not rows:
+            return blocked("us.monitor", "Stooq unreachable: " + "; ".join(errs)[:200])
+        return ok("us.monitor", {"rows": rows, "errors": errs},
+                  "delayed EOD: " + ", ".join(f"{r['symbol']} {r['chg_1d']:+.2%}" for r in rows))
+
+    def saudi_monitor():
+        if not rt.secrets_has("sahmk_api_key"):
+            return blocked("saudi.monitor", "no licensed Saudi data provider configured (e.g. SAHMK API key)")
+        return blocked("saudi.monitor", "SAHMK adapter wiring pending verification of plan/licence")
+
+    def macro_monitor():
+        if not rt.secrets_has("fred_api_key"):
+            return blocked("macro.monitor", "FRED API key not set (free at fred.stlouisfed.org)")
+        return blocked("macro.monitor", "FRED adapter pending")
+
+    def news_sentiment():
+        return blocked("news.sentiment", "no news source licensed/configured yet")
+
+    def fundamental_edgar(ticker: str):
+        if not rt.sec_ua:
+            return blocked("fundamental.edgar", "set TITAN_SEC_UA='Name email' (SEC requirement)")
+        d = rt.edgar.latest(ticker)
+        return ok("fundamental.edgar", d, f"{ticker}: latest 10-K facts read ({len(d) - 2} items)")
+
+    def options_price(symbol: str):
+        b = rt.us_bars.get(symbol)
+        if not b:
+            return blocked("options.price", f"no {symbol} price yet (US monitor)")
+        c = [float(x.close) for x in b]
+        vol = Q.stats(c[-60:])["stdev"] * (252 ** 0.5)
+        spot = c[-1]
+        strike = round(spot * 1.10)
+        bs = Q.black_scholes(spot, strike, 30 / 365, vol, right="call")
+        prem_sar = bs["price"] * 100 * float(caps.USD_SAR_PEG)
+        fits = prem_sar <= float(caps.IBKR_OPTIONS_MAX_SAR)
+        return ok("options.price", {"symbol": symbol, "spot": spot, "strike": strike, "days": 30, "hist_vol": vol,
+                                    "model_price": bs["price"], "contract_sar": prem_sar, "fits_100_sar_cap": fits},
+                  f"{symbol} 30d {strike}C model {bs['price']:.2f} USD = {prem_sar:.0f} SAR/contract "
+                  f"({'fits' if fits else 'exceeds'} 100 SAR cap)")
+
+    # ------------------------------------------------------- risk/portfolio
+    def portfolio_mark():
+        snap = rt.mark_to_market()
+        return ok("portfolio.mark", snap, f"equity {snap['equity_sar']:.2f} SAR, {len(snap['positions'])} positions")
+
+    def risk_report():
+        rep = rt.risk_report()
+        return ok("risk.report", rep, f"DD {rep['drawdown_pct']:.2%}, day P&L {rep['day_pnl_pct']:+.2%}, "
+                                      f"kill={'ON' if rep['kill_switch'] else 'off'}")
+
+    def lens(lens: str, proposal: dict):
+        v = review_lens(lens, proposal)
+        return ok("review.lens", v, f"{lens}: {'approve' if v['approve'] else 'reject'}")
+
+    # ------------------------------------------------------ governance
+    def security_audit():
+        findings = []
+        if caps.LIVE_TRADING_DEFAULT or caps.WITHDRAWALS_ALLOWED or caps.AUTO_TRANSFERS_ALLOWED:
+            findings.append("a hard safety flag is not False")
+        fp = caps_fingerprint()
+        pinned = rt.store.get("caps_fingerprint")
+        if pinned is None:
+            rt.store.put("caps_fingerprint", fp)
+        elif pinned != fp:
+            findings.append("hard-cap source changed since pin (re-pin requires owner)")
+        if rt.bind_host not in ("127.0.0.1", "localhost", "::1"):
+            findings.append(f"dashboard bound to {rt.bind_host}, not loopback")
+        if rt.risk.config.live_trading_enabled:
+            findings.append("live trading flag is on")
+        if findings:
+            rt.engage_kill("security audit: " + "; ".join(findings))
+        return ok("security.audit", {"findings": findings, "caps_fingerprint": fp, "host": socket.gethostname()},
+                  "pass" if not findings else "FAIL: " + "; ".join(findings))
+
+    def compliance_audit():
+        s = rt.store
+        live = s.one("SELECT COUNT(*) FROM orders WHERE simulated=0")
+        unapproved_fills = s.one("SELECT COUNT(*) FROM orders WHERE risk_approved=0 AND status='filled'")
+        findings = []
+        if live:
+            findings.append(f"{live} non-simulated orders found")
+        if unapproved_fills:
+            findings.append(f"{unapproved_fills} fills without risk approval")
+        if findings:
+            rt.engage_kill("compliance: " + "; ".join(findings))
+        n = s.one("SELECT COUNT(*) FROM orders")
+        return ok("compliance.audit", {"orders_checked": n, "findings": findings},
+                  f"{n} orders checked: " + ("pass" if not findings else "FAIL " + "; ".join(findings)))
+
+    def strategy_mutate(params: dict, seed: int):
+        import random
+        out = [p.__dict__ for p in rt.registry.mutate(Q.TrendParams(**params), random.Random(seed))]
+        return ok("strategy.mutate", out, f"{len(out)} variants proposed")
+
+    def improve_evaluate(seed: int):
+        import random
+        bars = {s: _f(b) for s, b in rt.bars.items() if len(b) >= 500}
+        if not bars:
+            return blocked("improve.evaluate", "not enough history loaded")
+        res = rt.registry.evaluate_and_maybe_promote(bars, random.Random(seed))
+        rb = rt.registry.rollback_if_failing(rt.store.get("closed_trades", []))
+        res["rollback"] = rb
+        return ok("improve.evaluate", res, f"{res['action']}; rollback: {rb['action']}")
+
+    # ------------------------------------------------------------ exec
+    def exec_health():
+        st = rt.workforce.stats()
+        return ok("exec.health", st, f"{st['tasks_total']} tasks, {st['active_now']} active now")
+
+    def exec_report():
+        rep = rt.daily_report()
+        text = json.dumps(rep, default=str)[:3000]
+        llm = rt.router.summarize("exec.report", "Summarize this trading company status in 3 short bullet points, "
+                                                 "Arabic, no advice, no invented numbers:\n" + text, 220)
+        rep["summary_llm"] = llm
+        rt.store.put("last_exec_report", rep)
+        return ok("exec.report", rep, f"report ready (summary tier: {llm['tier']})")
+
+    return {
+        "market.scan": market_scan, "data.quality": data_quality, "ta.indicators": ta_indicators,
+        "ta.signal": ta_signal, "quant.stats": quant_stats, "ai.forecast": ai_forecast,
+        "quant.backtest": backtest, "crypto.monitor": crypto_monitor, "us.monitor": us_monitor,
+        "saudi.monitor": saudi_monitor, "macro.monitor": macro_monitor, "news.sentiment": news_sentiment,
+        "fundamental.edgar": fundamental_edgar, "options.price": options_price,
+        "portfolio.mark": portfolio_mark, "risk.report": risk_report, "review.lens": lens,
+        "security.audit": security_audit, "compliance.audit": compliance_audit,
+        "strategy.mutate": strategy_mutate, "improve.evaluate": improve_evaluate,
+        "exec.health": exec_health, "exec.report": exec_report,
+    }

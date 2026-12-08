@@ -1,4 +1,8 @@
-# TITAN AI
+# TITAN AI / TITAN CAPITAL AI
+
+**Quick start (Windows):** `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1` then
+`scripts\start.ps1` → http://127.0.0.1:8765 (owner token is printed in the window).
+Phone access: `scripts/phone-access.md`. Company design: `docs/COMPANY.md`.
 
 Multi-market research and risk-controlled trading system (Saudi, US equities
 and options, crypto, FX). Local-first on Windows. **Live trading is disabled.**
@@ -18,6 +22,8 @@ are verified on the owner's machine.
 | `db/schema.sql` | PostgreSQL 16 schema with DB-level cap and append-only guards |
 | `db/tests/test_constraints.sql` | Constraint checks to run on a scratch DB |
 | `backend/titan/` | Python core: domain, config caps, risk engine, sessions, adapters, gateway |
+| `backend/titan/company/` | 20 departments, 100k agent registry, worker pool, review board, self-improvement, runtime |
+| `backend/titan/api/`, `dashboard/` | Command center (AR/EN) |
 | `backend/tests/` | pytest suite |
 
 ## Run the tests (Windows PowerShell)

@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>TITAN CAPITAL AI</title>
+<style>
+:root{--bg:#0b0f17;--panel:#121826;--panel2:#18203a;--line:#243049;--text:#e6ebf5;--mute:#8a96b0;--acc:#4f8cff;
+--ok:#2fbf71;--warn:#e7b43a;--bad:#ef4d5a;--gold:#d8b45a}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);
+font:14px/1.5 "Segoe UI",Tahoma,"Noto Sans Arabic",system-ui,sans-serif}
+a{color:var(--acc)}button{font:inherit;cursor:pointer}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;
+background:#0d1320ee;border-bottom:1px solid var(--line);backdrop-filter:blur(6px)}
+.brand{font-weight:700;letter-spacing:.5px}.brand b{color:var(--gold)}
+.pill{padding:2px 10px;border-radius:99px;font-size:12px;border:1px solid var(--line);color:var(--mute)}
+.pill.paper{color:#9fd3ff;border-color:#2c5a8a}.pill.on{color:#fff;background:var(--bad);border-color:var(--bad)}
+.pill.okp{color:var(--ok);border-color:#1f6e47}
+.sp{flex:1}
+.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 12px}
+.btn:hover{border-color:var(--acc)}
+.kill{background:var(--bad);border:0;color:#fff;font-weight:700;border-radius:10px;padding:8px 16px;
+box-shadow:0 0 0 3px #ef4d5a33}
+.kill.engaged{background:#5a1c22}
+nav{display:flex;gap:4px;overflow-x:auto;padding:8px 16px;border-bottom:1px solid var(--line);background:#0d1320}
+nav button{background:none;border:0;color:var(--mute);padding:6px 12px;border-radius:8px;white-space:nowrap}
+nav button.act{background:var(--panel2);color:var(--text)}
+main{padding:16px;max-width:1400px;margin:0 auto}
+.grid{display:grid;gap:12px}.g4{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.g2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h3{margin:0 0 8px;font-size:13px;color:var(--mute);font-weight:600}
+.big{font-size:26px;font-weight:700}.sub{color:var(--mute);font-size:12px}
+.pos{color:var(--ok)}.neg{color:var(--bad)}.warn{color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+th{color:var(--mute);font-weight:600}
+.mono{font-family:Consolas,ui-monospace,monospace;direction:ltr;unicode-bidi:embed}
+.org-top{display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:14px}
+.node{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 16px;text-align:center}
+.node.owner{border-color:var(--gold)}.vline{width:2px;height:14px;background:var(--line)}
+.depts{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.dept{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;cursor:pointer;
+transition:.15s}.dept:hover{border-color:var(--acc);transform:translateY(-1px)}
+.dept .n{font-size:11px;color:var(--mute)}.dept .t{font-weight:700;margin:2px 0 6px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:6px;background:var(--mute)}
+.dot.ok{background:var(--ok)}.dot.blocked{background:var(--warn)}.dot.error{background:var(--bad)}
+.dot.live{background:var(--acc);box-shadow:0 0 6px var(--acc)}
+.bar{height:6px;background:#0b1222;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+.drawer{position:fixed;inset:0;background:#000a;display:none;z-index:9}
+.drawer .in{position:absolute;inset-block:0;inset-inline-end:0;width:min(720px,100%);background:var(--bg);
+border-inline-start:1px solid var(--line);overflow:auto;padding:16px}
+.drawer.open{display:block}
+.tag{display:inline-block;font-size:11px;padding:1px 8px;border-radius:6px;background:var(--panel2);
+border:1px solid var(--line);margin:2px}
+#login{max-width:420px;margin:12vh auto}
+input{width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text)}
+.note{background:#1c2540;border:1px solid #2c3a66;border-radius:10px;padding:10px;color:#bcd;font-size:13px}
+svg text{fill:var(--mute);font-size:10px}
+.hide{display:none}
+@media (max-width:600px){.big{font-size:20px}main{padding:10px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">TITAN <b>CAPITAL</b> AI</div>
+  <span class="pill paper" id="mode">PAPER</span>
+  <span class="pill" id="runp">…</span>
+  <span class="sp"></span>
+  <button class="btn" id="langBtn">English</button>
+  <button class="btn" id="logoutBtn" data-i="logout">خروج</button>
+  <button class="kill" id="killBtn" data-i="kill">⛔ إيقاف الطوارئ</button>
+</header>
+<nav id="nav"></nav>
+<main>
+  <section id="login" class="card hide">
+    <h2 data-i="login_t">دخول المالك</h2>
+    <p class="sub" data-i="login_s">أدخل رمز المالك الظاهر في نافذة التشغيل على جهازك.</p>
+    <input id="tok" type="password" autocomplete="off">
+    <p><button class="btn" id="loginBtn" data-i="enter">دخول</button> <span id="loginErr" class="neg"></span></p>
+  </section>
+  <div id="app" class="hide"></div>
+</main>
+<div class="drawer" id="drawer"><div class="in" id="drawerIn"></div></div>
+
+<script>
+"use strict";
+const T={
+ ar:{overview:"نظرة عامة",org:"الهيكل التنظيمي",markets:"الأسواق",positions:"الصفقات والمراكز",strategies:"الاستراتيجيات",
+ resources:"الموارد والتوكن",log:"سجل القرارات والأخطاء",notif:"الإشعارات",perms:"الصلاحيات",kill:"⛔ إيقاف الطوارئ",
+ killed:"⛔ الإيقاف مُفعّل — تحرير",logout:"خروج",login_t:"دخول المالك",login_s:"أدخل رمز المالك الظاهر في نافذة التشغيل على جهازك.",
+ enter:"دخول",registered:"الوكلاء المسجلون",active:"نشطون الآن",activated:"فُعّلوا خلال 24 ساعة",tasks:"المهام المنفذة",
+ equity:"قيمة المحفظة الورقية",realized:"ربح/خسارة محققة",unreal:"غير محققة",dd:"التراجع من القمة",day:"أداء اليوم",
+ risk:"المخاطر",kswitch:"إيقاف الطوارئ",on:"مفعّل",off:"غير مفعّل",chairman:"المالك ورئيس مجلس الإدارة",ceo:"الرئيس التنفيذي (Claude)",
+ manager:"المدير",mission:"المهمة",roles:"الأدوار",auth:"الصلاحيات",kpis:"مؤشرات الأداء",agents:"الوكلاء",recent:"آخر المهام",
+ symbol:"الرمز",qty:"الكمية",avg:"متوسط الدخول",mark:"السعر الحالي",upnl:"ربح غير محقق",stop:"وقف",take:"هدف",
+ orders:"سجل الأوامر",none:"لا يوجد",status:"الحالة",time:"الوقت",side:"الجهة",price:"السعر",reasons:"أسباب الرفض",
+ brokers:"حالة الاتصال بالوسطاء",quotes:"الأسعار الحية",forecast:"التنبؤ",version:"الإصدار",params:"المعاملات",metrics:"النتائج",
+ simulated:"محاكاة",paper_note:"وضع تداول ورقي: كل الأوامر محاكاة ولا يوجد أي اتصال تنفيذ حقيقي. التداول الحقيقي يحتاج موافقتك الصريحة.",
+ confirm_kill:"تفعيل إيقاف الطوارئ؟ سيمنع أي صفقة جديدة.",flatten:"وأغلق كل المراكز الورقية أيضًا؟",
+ release_prompt:"لتحرير الإيقاف أعد إدخال رمز المالك:",cycle:"دورة",lastcycle:"آخر دورة",tokens:"التوكن",
+ caps:"الحدود المعتمدة",planning:"رأس المال المخطط",options:"سقف الأوبشن",alloc:"المخصص الورقي",withdraw:"السحب والتحويل",
+ forbidden:"ممنوع",owner_only:"للمالك فقط",never:"ممنوع دائمًا",perm:"الصلاحية",dept:"الإدارة",report:"تقرير الرئيس التنفيذي"},
+ en:{overview:"Overview",org:"Org chart",markets:"Markets",positions:"Trades & positions",strategies:"Strategies",
+ resources:"Resources & tokens",log:"Decisions & errors",notif:"Notifications",perms:"Permissions",kill:"⛔ EMERGENCY STOP",
+ killed:"⛔ STOP ENGAGED — release",logout:"Log out",login_t:"Owner login",login_s:"Enter the owner token shown in the launcher window on your PC.",
+ enter:"Enter",registered:"Registered agents",active:"Active now",activated:"Activated (24h)",tasks:"Tasks done",
+ equity:"Paper portfolio value",realized:"Realized P&L",unreal:"Unrealized",dd:"Drawdown from peak",day:"Today",
+ risk:"Risk",kswitch:"Kill switch",on:"ENGAGED",off:"off",chairman:"Owner & Chairman",ceo:"CEO (Claude)",
+ manager:"Manager",mission:"Mission",roles:"Roles",auth:"Authorities",kpis:"KPIs",agents:"Agents",recent:"Recent tasks",
+ symbol:"Symbol",qty:"Qty",avg:"Avg entry",mark:"Mark",upnl:"Unrealized",stop:"Stop",take:"Target",
+ orders:"Order log",none:"None",status:"Status",time:"Time",side:"Side",price:"Price",reasons:"Reject reasons",
+ brokers:"Broker connections",quotes:"Live quotes",forecast:"Forecast",version:"Version",params:"Params",metrics:"Results",
+ simulated:"simulated",paper_note:"Paper mode: every order is simulated and there is no live execution connection. Live trading needs your explicit approval.",
+ confirm_kill:"Engage emergency stop? No new trades will open.",flatten:"Also close all paper positions?",
+ release_prompt:"Re-enter the owner token to release the stop:",cycle:"Cycle",lastcycle:"Last cycle",tokens:"Tokens",
+ caps:"Approved caps",planning:"Planning capital",options:"Options cap",alloc:"Paper allocation",withdraw:"Withdrawals & transfers",
+ forbidden:"blocked",owner_only:"Owner only",never:"Never allowed",perm:"Permission",dept:"Department",report:"CEO report"}};
+let L=localStorage.getItem("lang")||"ar", TOKEN=sessionStorage.getItem("tok")||"", TAB=new URLSearchParams(location.search).get("t")||"overview", D={};
+const $=s=>document.querySelector(s), t=k=>T[L][k]||k;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num=(x,d=2)=>x==null?"—":Number(x).toLocaleString(L==="ar"?"ar-SA":"en-US",{maximumFractionDigits:d,minimumFractionDigits:0});
+const pct=(x,d=2)=>x==null?"—":(x>=0?"+":"")+(x*100).toFixed(d)+"%";
+const cls=x=>x>0?"pos":x<0?"neg":"";
+const ftime=s=>s?new Date(s).toLocaleString(L==="ar"?"ar-SA":"en-GB",{hour12:false}):"—";
+
+async function api(p,opt={}){const r=await fetch(p,{...opt,headers:{"X-Titan-Token":TOKEN,"Content-Type":"application/json"}});
+ if(r.status===401){showLogin();throw new Error("401")} if(!r.ok) throw new Error(await r.text()); return r.json()}
+
+function applyLang(){document.documentElement.lang=L;document.documentElement.dir=L==="ar"?"rtl":"ltr";
+ $("#langBtn").textContent=L==="ar"?"English":"العربية";
+ document.querySelectorAll("[data-i]").forEach(e=>e.textContent=t(e.dataset.i));
+ const tabs=["overview","org","markets","positions","strategies","resources","log","notif","perms"];
+ $("#nav").innerHTML=tabs.map(k=>`<button data-tab="${k}" class="${k===TAB?"act":""}">${t(k)}</button>`).join("");
+ render()}
+$("#langBtn").onclick=()=>{L=L==="ar"?"en":"ar";localStorage.setItem("lang",L);applyLang()};
+$("#nav").onclick=e=>{const b=e.target.closest("button");if(!b)return;TAB=b.dataset.tab;applyLang();load()};
+$("#logoutBtn").onclick=()=>{sessionStorage.removeItem("tok");TOKEN="";showLogin()};
+$("#loginBtn").onclick=async()=>{TOKEN=$("#tok").value.trim();try{await api("/api/overview");sessionStorage.setItem("tok",TOKEN);
+ $("#login").classList.add("hide");$("#app").classList.remove("hide");load()}catch(e){$("#loginErr").textContent="✗"}};
+function showLogin(){$("#login").classList.remove("hide");$("#app").classList.add("hide")}
+$("#drawer").onclick=e=>{if(e.target.id==="drawer")$("#drawer").classList.remove("open")};
+
+$("#killBtn").onclick=async()=>{
+ if(D.ov&&D.ov.risk.kill_switch){const tk=prompt(t("release_prompt"));if(!tk)return;
+  try{await api("/api/kill/release",{method:"POST",body:JSON.stringify({token:tk})})}catch(e){alert("✗")} return load()}
+ if(!confirm(t("confirm_kill")))return; const fl=confirm(t("flatten"));
+ await api("/api/kill",{method:"POST",body:JSON.stringify({reason:"owner pressed emergency stop",flatten:fl})}); load()};
+
+async function load(){
+ try{
+  D.ov=await api("/api/overview");
+  const need={org:["/api/departments","dept"],markets:["/api/markets","mk"],positions:["/api/positions","pos"],
+   strategies:["/api/strategies","st"],resources:["/api/resources","res"],log:["/api/log","log"],notif:["/api/notifications","nt"],
+   perms:["/api/permissions","pm"]}[TAB];
+  if(TAB==="overview"){[D.eq,D.dept,D.rep,D.pos]=await Promise.all([api("/api/equity"),api("/api/departments"),api("/api/report"),api("/api/positions")])}
+  else if(need) D[need[1]]=await api(need[0]);
+  if(TAB==="perms") D.dept=await api("/api/departments");
+  render();
+ }catch(e){if(e.message!=="401")console.error(e)}
+}
+
+function header(){const o=D.ov;if(!o)return;
+ const k=o.risk.kill_switch;const b=$("#killBtn");b.textContent=k?t("killed"):t("kill");b.classList.toggle("engaged",k);
+ $("#runp").textContent=`${t("cycle")} #${o.cycle} · ${o.running?"●":"○"}`;$("#runp").className="pill "+(o.running?"okp":"")}
+
+function spark(rows){if(!rows||rows.length<2)return `<p class="sub">${t("none")}</p>`;
+ const w=600,h=140,p=24,v=rows.map(r=>r.equity_sar),mn=Math.min(...v),mx=Math.max(...v),rg=(mx-mn)||1;
+ const pts=v.map((y,i)=>`${p+i*(w-2*p)/(v.length-1)},${h-p-(y-mn)*(h-2*p)/rg}`).join(" ");
+ const up=v[v.length-1]>=v[0];
+ return `<svg viewBox="0 0 ${w} ${h}" width="100%" preserveAspectRatio="none" style="direction:ltr">
+ <polyline fill="none" stroke="${up?"#2fbf71":"#ef4d5a"}" stroke-width="2" points="${pts}"/>
+ <text x="${p}" y="12">${num(mx)}</text><text x="${p}" y="${h-6}">${num(mn)}</text>
+ <text x="${w-p-90}" y="${h-6}">${esc(ftime(rows[rows.length-1].ts))}</text></svg>`}
+
+function render(){header();const a=$("#app");if(!D.ov){return}
+ const o=D.ov,r=o.risk,ag=o.agents;let h=`<p class="note">${t("paper_note")}</p>`;
+ if(TAB==="overview"){
+  h+=`<div class="grid g4">
+  <div class="card"><h3>${t("registered")}</h3><div class="big">${num(ag.registered,0)}</div><div class="sub">20 ${L==="ar"?"إدارة":"departments"}</div></div>
+  <div class="card"><h3>${t("active")}</h3><div class="big">${num(ag.active_now,0)}</div><div class="sub">max ${ag.max_concurrent} · peak ${ag.peak_concurrent}</div></div>
+  <div class="card"><h3>${t("activated")}</h3><div class="big">${num(ag.activated_24h,0)}</div><div class="sub">${t("tasks")}: ${num(ag.tasks_total,0)}</div></div>
+  <div class="card"><h3>${t("equity")} (SAR)</h3><div class="big">${num(r.equity_sar)}</div><div class="sub">${t("day")}: <span class="${cls(r.day_pnl_pct)}">${pct(r.day_pnl_pct)}</span></div></div>
+  <div class="card"><h3>${t("realized")} (SAR)</h3><div class="big ${cls(o.pnl.realized_sar)}">${num(o.pnl.realized_sar)}</div><div class="sub">${o.pnl.closed_trades} trades · win ${o.pnl.win_rate==null?"—":pct(o.pnl.win_rate,0)}</div></div>
+  <div class="card"><h3>${t("unreal")} (SAR)</h3><div class="big ${cls(o.pnl.unrealized_sar)}">${num(o.pnl.unrealized_sar)}</div><div class="sub">${(D.pos?.positions||[]).length} ${L==="ar"?"مراكز":"positions"}</div></div>
+  <div class="card"><h3>${t("dd")}</h3><div class="big ${r.drawdown_pct>0.05?"neg":""}">${pct(-r.drawdown_pct)}</div><div class="sub">limit ${pct(-r.limits.max_drawdown_pct,0)}</div></div>
+  <div class="card"><h3>${t("kswitch")}</h3><div class="big ${r.kill_switch?"neg":"pos"}">${r.kill_switch?t("on"):t("off")}</div><div class="sub">${esc(r.kill_reason||"")}</div></div>
+  </div><div class="grid g2" style="margin-top:12px">
+  <div class="card"><h3>${t("equity")}</h3>${spark(D.eq)}</div>
+  <div class="card"><h3>${t("caps")}</h3><table>
+   <tr><td>${t("planning")}</td><td class="mono">${num(o.caps.planning_capital_sar,0)} SAR</td></tr>
+   <tr><td>${t("alloc")}</td><td class="mono">${num(o.caps.paper_allocation_sar,0)} SAR</td></tr>
+   <tr><td>${t("options")}</td><td class="mono">${num(o.caps.options_max_sar,0)} SAR</td></tr>
+   <tr><td>${t("withdraw")}</td><td class="neg">${t("forbidden")}</td></tr>
+   <tr><td>risk/trade · daily loss</td><td class="mono">${pct(r.limits.risk_per_trade_pct)} · ${pct(r.limits.daily_loss_limit_pct)}</td></tr></table></div>
+  </div>
+  <div class="card" style="margin-top:12px"><h3>${t("lastcycle")}</h3><pre class="mono" style="white-space:pre-wrap;margin:0;font-size:12px">${esc(JSON.stringify(o.last_cycle,null,1))}</pre></div>
+  <div class="card" style="margin-top:12px"><h3>${t("report")}</h3>${D.rep?.summary_llm?.text?`<p>${esc(D.rep.summary_llm.text)}</p>`:""}
+  <pre class="mono" style="white-space:pre-wrap;margin:0;font-size:12px">${esc(JSON.stringify({...D.rep,summary_llm:undefined,agents:undefined},null,1))}</pre></div>`;
+ }
+ if(TAB==="org"){const ds=D.dept||[];const mx=Math.max(1,...ds.map(d=>d.tasks));
+  h+=`<div class="org-top"><div class="node owner">👑 ${t("chairman")}</div><div class="vline"></div>
+  <div class="node">🧠 ${t("ceo")}</div><div class="vline"></div></div><div class="depts">`+
+  ds.map(d=>`<div class="dept" data-k="${d.key}"><div class="n">#${d.num} · ${esc(L==="ar"?d.manager_ar:d.manager_en)}</div>
+   <div class="t"><span class="dot ${d.active_now?"live":esc(d.last_status||"")}"></span>${esc(L==="ar"?d.ar:d.en)}</div>
+   <div class="sub">${t("registered")}: <b>${num(d.registered,0)}</b> · ${t("activated")}: <b>${num(d.activated,0)}</b></div>
+   <div class="sub">${t("tasks")}: ${num(d.tasks,0)} · errors: ${d.errors}</div>
+   <div class="bar"><i style="width:${Math.round(100*d.tasks/mx)}%"></i></div>
+   <div class="sub" style="margin-top:6px;min-height:36px">${esc((d.last_summary||"").slice(0,110))}</div></div>`).join("")+`</div>`;
+ }
+ if(TAB==="markets"){const m=D.mk;if(m){
+  h+=`<div class="card"><h3>${t("brokers")}</h3><table>${Object.entries(m.brokers).map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td>${esc(v)}</td></tr>`).join("")}</table></div>
+  <div class="card" style="margin-top:12px"><h3>${t("quotes")} — ${esc(m.crypto.source||"")}</h3>${m.crypto.last_error?`<p class="neg">${esc(m.crypto.last_error)}</p>`:""}
+  <table><tr><th>${t("symbol")}</th><th>bid</th><th>ask</th><th>spread bps</th><th>${t("forecast")} (24 bars)</th><th>data</th><th>${t("time")}</th></tr>
+  ${Object.entries(m.crypto.quotes).map(([s,q])=>{const f=m.crypto.forecasts[s]||{},bq=m.crypto.bars_quality[s]||{};
+   return `<tr><td><b>${s}</b></td><td class="mono">${num(q.bid,4)}</td><td class="mono">${num(q.ask,4)}</td><td>${q.spread_bps.toFixed(2)}</td>
+   <td>${f.vol_horizon!=null?`vol ${pct(f.vol_horizon)} · drift <span class="${cls(f.expected_move_pct)}">${(f.expected_move_pct||0).toFixed(2)}%</span> · hit ${f.direction_hit_rate==null?"—":pct(f.direction_hit_rate,0)}`:"—"}</td>
+   <td>${bq.ok?"✓":`<span class="warn">${esc(bq.issue||"")}</span>`}</td><td>${ftime(q.ts)}</td></tr>`}).join("")}</table></div>
+  <div class="card" style="margin-top:12px"><h3>US — ${esc(m.us.source)}</h3>${m.us.last_error?`<p class="warn">${esc(m.us.last_error)}</p>`:""}
+  <table>${Object.entries(m.us.last).map(([s,v])=>`<tr><td><b>${s}</b></td><td class="mono">${num(v.close)}</td><td>${v.date}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>`}}
+ if(TAB==="positions"){const p=D.pos;if(p){
+  h+=`<div class="card"><h3>${t("positions")}</h3><table><tr><th>${t("symbol")}</th><th>${t("qty")}</th><th>${t("avg")}</th><th>${t("mark")}</th><th>${t("upnl")} SAR</th><th>${t("stop")}</th><th>${t("take")}</th></tr>
+  ${p.positions.map(x=>`<tr><td><b>${x.symbol}</b></td><td class="mono">${x.qty}</td><td class="mono">${num(x.avg,4)}</td><td class="mono">${num(x.mark,4)}</td>
+  <td class="${cls(x.upnl_sar)}">${num(x.upnl_sar)}</td><td class="mono">${num(x.stop,4)}</td><td class="mono">${num(x.take,4)}</td></tr>`).join("")||`<tr><td colspan=7>${t("none")}</td></tr>`}</table></div>
+  <div class="card" style="margin-top:12px"><h3>${t("orders")} (${t("simulated")})</h3><table><tr><th>${t("time")}</th><th>${t("symbol")}</th><th>${t("side")}</th><th>${t("qty")}</th><th>${t("price")}</th><th>${t("status")}</th><th>${t("reasons")}</th></tr>
+  ${p.orders.map(x=>`<tr><td>${ftime(x.ts)}</td><td>${x.symbol}</td><td>${x.side}/${x.intent}</td><td class="mono">${x.qty}</td><td class="mono">${num(x.price,4)}</td>
+  <td class="${x.risk_approved?"pos":"neg"}">${x.status}</td><td class="sub">${esc(x.reasons)}</td></tr>`).join("")||`<tr><td colspan=7>${t("none")}</td></tr>`}</table></div>`}}
+ if(TAB==="strategies"){h+=`<div class="card"><h3>${t("strategies")} — trend_rsi</h3><table><tr><th>${t("version")}</th><th>${t("status")}</th><th>${t("params")}</th><th>${t("metrics")}</th><th>${t("time")}</th></tr>
+  ${(D.st||[]).map(s=>`<tr><td>v${s.version}</td><td class="${s.status==="champion"?"pos":s.status==="rejected"||s.status==="rolled_back"?"neg":""}">${s.status}</td>
+  <td class="mono sub">${esc(Object.entries(s.params).map(([k,v])=>k+"="+v).join(" "))}</td>
+  <td class="mono sub">${esc(Object.entries(s.metrics).map(([k,v])=>k+"="+(typeof v==="number"?v.toFixed(3):v)).join(" "))}</td><td>${ftime(s.ts)}<div class="sub">${esc(s.note)}</div></td></tr>`).join("")}</table></div>`}
+ if(TAB==="resources"&&D.res){const x=D.res;
+  h+=`<div class="grid g4"><div class="card"><h3>Workers</h3><div class="big">${x.workers.active}/${x.workers.max}</div></div>
+  <div class="card"><h3>Cache hits</h3><div class="big">${num(x.cache_hits_session,0)}</div></div>
+  <div class="card"><h3>DB</h3><div class="big">${x.db_mb} MB</div><div class="sub">disk free ${x.disk_free_gb} GB · CPU ${x.cpu_count}</div></div>
+  <div class="card"><h3>${t("tokens")} (Claude)</h3><div class="big">${num(x.llm.claude.used_today,0)}</div><div class="sub">${esc(x.llm.claude.note)}</div></div></div>
+  <div class="card" style="margin-top:12px"><h3>Model routing</h3><table>
+  <tr><td>algorithm</td><td class="pos">on (free)</td></tr>
+  <tr><td>local (Ollama)</td><td>${x.llm.local.enabled?`<span class="pos">on</span> ${esc(x.llm.local.models.join(", "))}`:`<span class="warn">${esc(x.llm.local.probe||"off")}</span>`} · ${num(x.llm.local.used_today,0)}/${num(x.llm.local.daily_budget,0)} tokens</td></tr>
+  <tr><td>Claude</td><td class="warn">off · needs owner approval</td></tr></table></div>
+  <div class="card" style="margin-top:12px"><h3>Tasks by function</h3><table><tr><th>function</th><th>n</th><th>avg ms</th><th>errors</th><th>blocked</th></tr>
+  ${x.tasks_by_function.map(r=>`<tr><td class="mono">${r.function}</td><td>${r.n}</td><td>${Math.round(r.avg_ms)}</td><td class="${r.errors?"neg":""}">${r.errors}</td><td class="${r.blocked?"warn":""}">${r.blocked}</td></tr>`).join("")}</table></div>`}
+ if(TAB==="log"&&D.log){h+=`<div class="grid g2"><div class="card"><h3>Decisions</h3><table>${D.log.decisions.map(d=>`<tr><td>${ftime(d.ts)}</td><td><b>${esc(d.kind)}</b> ${esc(d.subject)}</td><td>${esc(d.outcome)}</td></tr>
+  <tr><td colspan=3 class="mono sub" style="max-width:600px;word-break:break-all">${esc((d.detail||"").slice(0,400))}</td></tr>`).join("")}</table></div>
+  <div class="card"><h3>Errors</h3><table>${D.log.errors.map(e=>`<tr><td>${ftime(e.ts)}</td><td>${esc(e.source)}</td><td class="neg">${esc(e.message)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div></div>`}
+ if(TAB==="notif"&&D.nt){h+=`<div class="card"><table>${D.nt.map(n=>`<tr><td>${ftime(n.ts)}</td><td><span class="tag">${n.simulated?"PAPER":"LIVE"}</span> <b>${esc(n.title)}</b><div class="sub">${esc(n.body)}</div></td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>`}
+ if(TAB==="perms"&&D.pm&&D.dept){const ks=Object.keys(D.pm.permissions);
+  h+=`<div class="card" style="overflow:auto"><table><tr><th>${t("dept")}</th>${ks.map(k=>`<th class="sub" title="${esc(k)}">${esc(D.pm.permissions[k][L])}</th>`).join("")}</tr>
+  ${D.dept.map(d=>`<tr><td>${esc(L==="ar"?d.ar:d.en)}</td>${ks.map(k=>`<td>${D.pm.matrix[d.key].includes(k)?"✓":""}</td>`).join("")}</tr>`).join("")}</table></div>
+  <div class="grid g2" style="margin-top:12px"><div class="card"><h3>${t("owner_only")}</h3>${D.pm.owner_only.map(x=>`<span class="tag">${esc(x)}</span>`).join("")}</div>
+  <div class="card"><h3>${t("never")}</h3>${D.pm.never.map(x=>`<span class="tag neg">${esc(x)}</span>`).join("")}</div></div>`}
+ a.innerHTML=h;
+ a.querySelectorAll(".dept").forEach(el=>el.onclick=()=>openDept(el.dataset.k));
+}
+
+async function openDept(k){const d=(D.dept||[]).find(x=>x.key===k);const x=await api(`/api/departments/${k}/agents?limit=40`);
+ $("#drawerIn").innerHTML=`<button class="btn" onclick="document.getElementById('drawer').classList.remove('open')">✕</button>
+ <h2>#${d.num} ${esc(L==="ar"?d.ar:d.en)}</h2>
+ <p><b>${t("manager")}:</b> ${esc(L==="ar"?d.manager_ar:d.manager_en)}</p><p><b>${t("mission")}:</b> ${esc(L==="ar"?d.mission_ar:d.mission_en)}</p>
+ <p><b>${t("roles")}:</b> ${d.roles.map(r=>`<span class="tag">${esc(L==="ar"?r.ar:r.en)} · ${num(r.headcount,0)} · <span class="mono">${r.function}</span></span>`).join("")}</p>
+ <p><b>${t("auth")}:</b> ${d.authorities.map(a=>`<span class="tag">${esc(a)}</span>`).join("")}</p>
+ <p><b>${t("kpis")}:</b> ${d.kpis.map(a=>`<span class="tag">${esc(a)}</span>`).join("")}</p>
+ <h3>${t("recent")}</h3><table>${x.recent_tasks.map(r=>`<tr><td>${ftime(r.ts)}</td><td class="mono">${r.agent_code}</td><td><span class="dot ${r.status}"></span>${esc(r.summary)}</td><td>${r.ms}ms</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table>
+ <h3>${t("agents")}</h3><table><tr><th>ID</th><th>role</th><th>${t("tasks")}</th><th>err</th><th>${t("time")}</th></tr>${x.agents.map(a=>`<tr><td class="mono">${a.code}</td><td>${esc(a.role)}</td><td>${a.tasks_done}</td><td>${a.errors}</td><td>${ftime(a.last_active)}</td></tr>`).join("")}</table>`;
+ $("#drawer").classList.add("open")}
+
+applyLang();
+if(TOKEN){$("#app").classList.remove("hide");load()}else showLogin();
+setInterval(()=>{if(TOKEN&&!document.hidden)load()},10000);
+</script>
+</body>
+</html>
