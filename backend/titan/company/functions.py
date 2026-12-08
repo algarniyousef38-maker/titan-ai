@@ -223,7 +223,7 @@ def build_handlers(rt) -> dict:
         if not bars:
             return blocked("improve.evaluate", "not enough history loaded")
         res = rt.registry.evaluate_and_maybe_promote(bars, random.Random(seed))
-        rb = rt.registry.rollback_if_failing(rt.store.get("closed_trades", []))
+        rb = rt.registry.rollback_if_failing(rt.store.get(rt.k("closed_trades"), []))
         res["rollback"] = rb
         return ok("improve.evaluate", res, f"{res['action']}; rollback: {rb['action']}")
 

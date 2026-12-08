@@ -102,11 +102,12 @@ def test_auto_rollback_after_losing_promoted_version(rt):
     reg = rt.registry
     cid, p, _ = reg.champion()
     rt.store.exec("UPDATE strategies SET status='retired' WHERE id=?", (cid,))
-    child = reg._insert(Q.TrendParams(fast=10, slow=40), "champion", {}, cid, "test promotion")
+    child = reg._insert(Q.TrendParams(fast=10, slow=40), "champion", {}, cid, "promoted: test")
     out = reg.rollback_if_failing([-1.0] * 8)
     assert out["action"] == "rolled_back"
     _, restored, _ = reg.champion()
     assert restored == p and child != out["id"]
+    assert reg.rollback_if_failing([-1.0] * 8)["action"] == "none"     # no oscillation
 
 
 def _buy_signal(rt, sym="BTCUSDT"):
@@ -158,7 +159,8 @@ def test_kill_switch_blocks_new_entries_and_persists(rt, tmp_path, monkeypatch):
     monkeypatch.setattr(R, "run_board", lambda *a, **k: {"approved": True, "yes": 5})
     _, params, _ = rt.registry.champion()
     out = rt._try_entry("ETHUSDT", _buy_signal(rt, "ETHUSDT"), asdict(params), 1)
-    assert out["risk_approved"] is False and "KILL_SWITCH_ENGAGED" in out["reasons"]
+    assert out["skipped"] == "kill switch engaged"
+    assert not rt.positions()
     rt2 = CompanyRuntime(tmp_path, binance=FakeBinance(), stooq=FakeStooq(), secret_store=DictSecrets())
     assert rt2.state.kill_switch          # survives restart
     with pytest.raises(PermissionError):
@@ -198,7 +200,7 @@ def test_api_requires_owner_token_and_has_no_live_switch(rt):
               "/api/notifications", "/api/permissions", "/api/report"):
         assert c.get(p, headers=h).status_code == 200, p
     assert c.post("/api/kill", headers=h, json={"reason": "t"}).json()["kill_switch"] is True
-    assert c.post("/api/kill/release", headers=h, json={"token": "nope"}).status_code == 403
+    assert c.post("/api/kill/release", headers=h, json={"token": "nope"}).status_code in (401, 403)
     assert c.post("/api/kill/release", headers=h, json={"token": rt.owner_token}).json()["kill_switch"] is False
     assert c.get("/").status_code == 200
 

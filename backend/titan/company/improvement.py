@@ -18,6 +18,12 @@ MUTABLE_PARAMS = {f.name for f in fields(TrendParams)}
 STRATEGY = "trend_rsi"
 
 
+# Automatic champion promotion is DISABLED (review #10 P0-5): ~10 days of 15m
+# data and a reused OOS window cannot establish generalization. Candidates are
+# recorded as research results only. Enabling this is a code change + review.
+AUTO_PROMOTION_ENABLED = False
+
+
 class ProtectedSetting(PermissionError):
     pass
 
@@ -101,7 +107,7 @@ class StrategyRegistry:
         return out
 
     # ----------------------------------------------------------- evaluate
-    def evaluate_and_maybe_promote(self, bars: dict[str, tuple], rng: random.Random, board=None) -> dict:
+    def evaluate_and_maybe_promote(self, bars: dict[str, tuple], rng: random.Random) -> dict:
         """bars: symbol -> (o,h,l,c). Candidates are chosen on IN-SAMPLE only;
         promotion needs a better OUT-OF-SAMPLE result on every symbol average."""
         cid, champ, _ = self.champion()
@@ -125,23 +131,35 @@ class StrategyRegistry:
             return {"action": "none", "reason": "no valid variants"}
         best_s, best = scored[0]                 # picked on in-sample only
         m = {k: v for k, v in best_s.items() if k != "per_symbol"}
+        trials = (self.s.get("improvement_trials", 0) or 0) + len(scored)
+        self.s.put("improvement_trials", trials)
+        m["trial_count_total"] = trials
         better = promotion_ok(best_s, base)
-        if better:
+        if better and AUTO_PROMOTION_ENABLED:
             self.s.exec("UPDATE strategies SET status='retired' WHERE id=?", (cid,))
             nid = self._insert(best, "champion", m, cid, "promoted: better out-of-sample Sharpe")
             self.s.decision("strategy_promotion", STRATEGY, "promoted", {"from": cid, "to": nid, "metrics": m})
             return {"action": "promoted", "id": nid, "metrics": m, "baseline": {k: v for k, v in base.items() if k != "per_symbol"}}
-        self._insert(best, "rejected", m, cid, "candidate did not beat champion out-of-sample")
-        return {"action": "kept_champion", "candidate": m, "baseline": {k: v for k, v in base.items() if k != "per_symbol"}}
+        status, note = ("research", "passes rule; auto-promotion disabled (research only)") if better else \
+            ("rejected", "candidate did not pass the promotion rule")
+        self._insert(best, status, m, cid, note)
+        return {"action": "kept_champion", "candidate_status": status, "candidate": m, "baseline": {k: v for k, v in base.items() if k != "per_symbol"}}
 
-    def rollback_if_failing(self, live_trades: list[float], min_trades: int = 8) -> dict:
-        """Auto-rollback: if the current champion (a promoted version) has lost
-        money over its last `min_trades` paper trades, restore its parent."""
+    def rollback_if_failing(self, live_trades: list, min_trades: int = 8) -> dict:
+        """Auto-rollback: if the current champion is a PROMOTED version and its
+        own last `min_trades` paper trades lost money net of fees, restore its
+        parent. A version restored by rollback is never rolled back again
+        (no oscillation). Trades are attributed by strategy version id."""
         cid, _, _ = self.champion()
-        parent = self.s.one("SELECT parent FROM strategies WHERE id=?", (cid,))
-        if parent is None or len(live_trades) < min_trades:
+        row = self.s.one("SELECT parent, note FROM strategies WHERE id=?", (cid,))
+        if row is None or row["parent"] is None or not (row["note"] or "").startswith("promoted"):
             return {"action": "none"}
-        recent = live_trades[-min_trades:]
+        parent = row["parent"]
+        mine = [t["pnl"] if isinstance(t, dict) else t for t in live_trades
+                if not isinstance(t, dict) or t.get("sid") == cid]
+        if len(mine) < min_trades:
+            return {"action": "none"}
+        recent = mine[-min_trades:]
         if sum(recent) >= 0:
             return {"action": "none"}
         prow = self.s.one("SELECT params FROM strategies WHERE id=?", (parent,))

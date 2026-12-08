@@ -70,6 +70,37 @@ class BinanceTestnetBroker(PaperBroker):
             self.filters[symbol] = {"step": Decimal(f["LOT_SIZE"]["stepSize"]), "tick": Decimal(f["PRICE_FILTER"]["tickSize"])}
         return self.filters[symbol]["step"], self.filters[symbol]["tick"]
 
+    def query_order(self, symbol: str, client_order_id: str) -> dict | None:
+        """Exchange view of an order by our client id; None if it never arrived."""
+        try:
+            return self._signed("GET", "/api/v3/order", {"symbol": symbol, "origClientOrderId": client_order_id[:36]})
+        except RuntimeError as e:
+            if "-2013" in str(e):        # Binance: "Order does not exist."
+                return None
+            raise
+
+    def apply_fill(self, symbol: str, side: str, filled: Decimal, quote_qty: Decimal) -> tuple[Decimal, Decimal]:
+        """Apply an exchange-reported fill to the local paper ledger."""
+        from titan.domain.models import Instrument, Market
+        avg = quote_qty / filled
+        fee = avg * filled * self.fee_bps / Decimal("10000")       # modelled fee (testnet reports 0)
+        signed = filled if side == "buy" else -filled
+        self.cash -= signed * avg + fee
+        inst = Instrument(symbol, Market.CRYPTO_SPOT, "USDT")
+        old = self.positions.get(inst)
+        new_q = signed if old is None else old.quantity + signed
+        if new_q == 0:
+            self.positions.pop(inst, None)
+        else:
+            if old is None:
+                a = avg
+            elif (old.quantity > 0) == (signed > 0):
+                a = (old.avg_price * old.quantity + avg * signed) / new_q
+            else:
+                a = old.avg_price
+            self.positions[inst] = Position(inst, new_q, a, avg)
+        return avg, fee
+
     def place_order(self, order: OrderRequest) -> OrderEvent:
         if order.environment != Environment.PAPER:
             raise ValueError("testnet broker accepts paper orders only")
@@ -89,26 +120,10 @@ class BinanceTestnetBroker(PaperBroker):
                             self._clock(), Environment.PAPER, True, "testnet IOC not filled", {"status": r.get("status")})
             self.events.append(ev)
             return ev
-        avg = Decimal(r["cummulativeQuoteQty"]) / filled
-        fee = avg * filled * self.fee_bps / Decimal("10000")       # modelled fee (testnet reports 0)
-        signed = filled if order.side == Side.BUY else -filled
-        self.cash -= signed * avg + fee
-        inst = order.instrument
-        old = self.positions.get(inst)
-        new_q = signed if old is None else old.quantity + signed
-        if new_q == 0:
-            self.positions.pop(inst, None)
-        else:
-            if old is None:
-                a = avg
-            elif (old.quantity > 0) == (signed > 0):
-                a = (old.avg_price * old.quantity + avg * signed) / new_q
-            else:
-                a = old.avg_price
-            self.positions[inst] = Position(inst, new_q, a, avg)
+        avg, fee = self.apply_fill(sym, order.side.value, filled, Decimal(r["cummulativeQuoteQty"]))
         # IOC: any unfilled remainder is cancelled by the exchange, so the order is terminal.
         st = OrderStatus.FILLED
         ev = OrderEvent(order.client_order_id, str(r["orderId"]), st, filled, avg, self._clock(), Environment.PAPER,
-                        True, f"binance testnet fill {filled}/{qty}, modelled fee {fee:.4f}", {"status": r.get("status")})
+                        True, f"binance testnet fill {filled}/{qty}" + (" (IOC remainder expired)" if filled < qty else "") + f", modelled fee {fee:.4f}", {"status": r.get("status")})
         self.events.append(ev)
         return ev

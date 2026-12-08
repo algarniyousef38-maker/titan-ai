@@ -101,23 +101,25 @@ class CompanyRuntime:
         cal.owner_windows[Market.CRYPTO_SPOT] = None   # crypto trades 24/7 (paper account)
         self.state = RiskState()
         self.risk = RiskEngine(self.config, self.state, cal)
-        book = self.store.one("SELECT cash, positions FROM paper_book WHERE account_id=?", (ACCOUNT,))
-        cash = Decimal(book["cash"]) if book else PAPER_ALLOCATION_SAR / USDT_SAR
-        bargs = (ACCOUNT, "USDT", cash, self._quote_for_order, lambda: datetime.now(timezone.utc))
+        self._exec = threading.RLock()            # one execution actor: cycle, entries, exits, flatten
         bkw = {"slippage_bps": Decimal("5"), "fee_bps": Decimal("10")}
-        self.execution_venue = "local simulator"
-        if self.secrets_has("binance_testnet_key") and self.secrets_has("binance_testnet_secret"):
+        clock = lambda: datetime.now(timezone.utc)  # noqa: E731
+        use_testnet = self.secrets_has("binance_testnet_key") and self.secrets_has("binance_testnet_secret")
+        # Separate ledgers per venue: a simulator book is never reused for testnet and vice versa.
+        self.ledger = ACCOUNT + ("@testnet" if use_testnet else "")
+        book = self.store.one("SELECT cash, positions FROM paper_book WHERE account_id=?", (self.ledger,))
+        cash = Decimal(book["cash"]) if book else PAPER_ALLOCATION_SAR / USDT_SAR
+        bargs = (ACCOUNT, "USDT", cash, self._quote_for_order, clock)
+        if use_testnet:
             from titan.adapters.binance_testnet import BinanceTestnetBroker
             self.broker = BinanceTestnetBroker(*bargs, api_key=self._secrets.get("binance_testnet_key"),
                                                api_secret=self._secrets.get("binance_testnet_secret"), **bkw)
-            try:
-                self.broker.ping_account()
-                self.execution_venue = "Binance Spot testnet"
-            except Exception as e:  # noqa: BLE001 - fail back to the local simulator, loudly
-                self.store.error("binance_testnet", f"{type(e).__name__}: {str(e)[:200]}")
-                self.broker = PaperBroker(*bargs, **bkw)
+            self.execution_venue = "Binance Spot testnet"
         else:
             self.broker = PaperBroker(*bargs, **bkw)
+            self.execution_venue = "local simulator"
+        self.venue_ok = not use_testnet          # testnet must prove itself with an authenticated ping
+        self.venue_error: str | None = None
         if book:
             for p in json.loads(book["positions"]):
                 inst = Instrument(p["symbol"], Market.CRYPTO_SPOT, "USDT")
@@ -125,11 +127,11 @@ class CompanyRuntime:
         self.notifier = StoreNotifier(self.store, self._telegram_sender())
         self.gateway = ExecutionGateway(self.risk, {ACCOUNT: self.broker}, self.notifier, self._audit)
         eq = self._equity_sar()
-        peak = Decimal(str(self.store.get("peak_equity_sar", float(eq))))
-        day = self.store.get("day_start", {})
+        peak = Decimal(str(self.store.get(self.k("peak_equity_sar"), float(eq))))
+        day = self.store.get(self.k("day_start"), {})
         today = datetime.now(timezone.utc).date().isoformat()
         day_start = Decimal(str(day["eq"])) if day.get("date") == today else eq
-        self.store.put("day_start", {"date": today, "eq": float(day_start)})
+        self.store.put(self.k("day_start"), {"date": today, "eq": float(day_start)})
         self.state.accounts[ACCOUNT] = AccountState(day_start, max(peak, eq), eq)
         ks = self.store.get("kill_switch", {"on": False})
         if ks.get("on"):
@@ -144,6 +146,10 @@ class CompanyRuntime:
                                                          "live_trading": False})
 
     # ============================================================ helpers
+    def k(self, name: str) -> str:
+        """kv key scoped to the current ledger (simulator vs testnet)."""
+        return name if self.ledger == ACCOUNT else f"{self.ledger}:{name}"
+
     def secrets_has(self, name: str) -> bool:
         try:
             return bool(self._secrets and self._secrets.has(name))
@@ -178,6 +184,9 @@ class CompanyRuntime:
         p = self.data_dir / "owner_token.txt"
         if str(self.data_dir) == ":memory:":
             return pysecrets.token_urlsafe(24)
+        if os.environ.get("TITAN_ALLOW_FILE_TOKEN") != "1":
+            raise RuntimeError("Windows Credential Manager (keyring) unavailable; refusing to store the owner token "
+                               "in a plain file. Set TITAN_ALLOW_FILE_TOKEN=1 only for local development.")
         if p.exists():
             return p.read_text().strip()
         tok = pysecrets.token_urlsafe(24)
@@ -202,7 +211,7 @@ class CompanyRuntime:
                for p in self.broker.positions.values()]
         self.store.exec("INSERT INTO paper_book(account_id,cash,positions) VALUES(?,?,?) ON CONFLICT(account_id) "
                         "DO UPDATE SET cash=excluded.cash, positions=excluded.positions",
-                        (ACCOUNT, str(self.broker.cash), json.dumps(pos)))
+                        (self.ledger, str(self.broker.cash), json.dumps(pos)))
 
     def _equity_sar(self) -> Decimal:
         v = self.broker.cash + sum((p.quantity * p.mark_price for p in self.broker.positions.values()), Decimal("0"))
@@ -222,10 +231,8 @@ class CompanyRuntime:
         self.store.decision("kill_switch", "company", "released", {"by": "owner"})
 
     def flatten_all(self, reason: str) -> list[dict]:
-        out = []
-        for p in list(self.broker.positions.values()):
-            out.append(self._close(p, reason))
-        return out
+        with self._exec:                      # waits for an in-flight cycle, then exits everything
+            return [self._close(p, reason) for p in list(self.broker.positions.values())]
 
     # ============================================================ accounting
     def mark_to_market(self) -> dict:
@@ -238,19 +245,21 @@ class CompanyRuntime:
             eq = self._equity_sar()
             st = self.state.accounts[ACCOUNT]
             today = now.date().isoformat()
-            day = self.store.get("day_start", {})
+            day = self.store.get(self.k("day_start"), {})
             if day.get("date") != today:
                 st.day_start_equity_sar = eq
-                self.store.put("day_start", {"date": today, "eq": float(eq)})
+                self.store.put(self.k("day_start"), {"date": today, "eq": float(eq)})
             st.current_equity_sar = eq
             st.peak_equity_sar = max(st.peak_equity_sar, eq)
-            self.store.put("peak_equity_sar", float(st.peak_equity_sar))
+            self.store.put(self.k("peak_equity_sar"), float(st.peak_equity_sar))
             st.equity_as_of = now
             snap = self.broker.account_snapshot(ACCOUNT)
-            # paper book is its own source of truth -> reconciled by construction
+            # Our ledger is the source of truth for the paper allocation. It is only
+            # "reconciled" when the venue is healthy and no order outcome is unknown.
             st.snapshot = AccountSnapshot(ACCOUNT, Environment.PAPER, "USDT", snap.cash, snap.equity,
-                                          snap.positions, now, "paper")
-            st.last_reconciled_at, st.reconciliation_ok = now, True
+                                          snap.positions, now, self.execution_venue)
+            st.last_reconciled_at = now
+            st.reconciliation_ok = self.venue_ok and not self.unknown_orders()
             self.store.exec("INSERT INTO equity_curve(ts,account_id,equity_sar,cash_sar) VALUES(?,?,?,?)",
                             (iso(now), ACCOUNT, float(eq), float(self.broker.cash * USDT_SAR)))
             self._persist_book()
@@ -259,7 +268,7 @@ class CompanyRuntime:
 
     def positions(self) -> list[dict]:
         out = []
-        stops = self.store.get("stops", {})
+        stops = self.store.get(self.k("stops"), {})
         for p in self.broker.positions.values():
             s = stops.get(p.instrument.symbol, {})
             out.append({"symbol": p.instrument.symbol, "qty": float(p.quantity), "avg": float(p.avg_price),
@@ -283,18 +292,74 @@ class CompanyRuntime:
                            "max_drawdown_pct": float(a.max_drawdown_pct), "max_position_pct": float(a.max_position_pct),
                            "max_open_positions": a.max_open_positions, "max_spread_bps": float(a.max_spread_bps)},
                 "kill_switch": self.state.kill_switch, "kill_reason": self.state.kill_reason,
-                "working_orders": len(st.working)}
+                "working_orders": len(st.working), "unknown_orders": len(self.unknown_orders()),
+                "reconciliation_ok": st.reconciliation_ok, "venue": self.execution_venue, "venue_ok": self.venue_ok,
+                "venue_error": self.venue_error}
 
     # ============================================================ trading
-    def _record_order(self, order: OrderRequest, res, strategy: str):
-        ev = res.event
+    def unknown_orders(self) -> dict:
+        return self.store.get(self.k("unknown_orders"), {})
+
+    def _record_order(self, order: OrderRequest, status: str, approved: bool, reasons: list[str], price, strategy: str):
         self.store.exec("INSERT INTO orders(ts,client_order_id,account_id,symbol,side,intent,qty,price,status,simulated,"
                         "risk_approved,reasons,strategy) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (iso(), order.client_order_id, order.account_id, order.instrument.symbol, order.side.value,
-                         order.intent.value, str(order.quantity),
-                         str(ev.avg_fill_price) if ev and ev.avg_fill_price else str(order.limit_price),
-                         ev.status.value if ev else "rejected", 1, int(res.decision.approved),
-                         ",".join(res.decision.reasons), strategy))
+                         order.intent.value, str(order.quantity), str(price), status, 1, int(approved),
+                         ",".join(reasons), strategy))
+
+    def _submit(self, order: OrderRequest, quote, strategy: str):
+        """Persist intent -> gateway -> classify outcome as rejected / unknown / broker status."""
+        pend = self.store.get(self.k("pending"), {})
+        pend[order.client_order_id] = iso()
+        self.store.put(self.k("pending"), pend)
+        res = self.gateway.submit(order, quote, datetime.now(timezone.utc))
+        ev = res.event
+        if not res.decision.approved:
+            status = "rejected"
+        elif ev is None:
+            status = "unknown"            # broker call failed after approval: outcome not known
+            u = self.unknown_orders()
+            u[order.client_order_id] = {"symbol": order.instrument.symbol, "side": order.side.value,
+                                        "intent": order.intent.value, "qty": str(order.quantity), "ts": iso()}
+            self.store.put(self.k("unknown_orders"), u)
+            self.store.notify("api_failure", f"[PAPER] Order outcome unknown {order.instrument.symbol}",
+                              "new entries blocked until reconciled", True)
+        else:
+            status = ev.status.value
+        self._record_order(order, status, res.decision.approved, res.decision.reasons,
+                           ev.avg_fill_price if ev and ev.avg_fill_price else order.limit_price, strategy)
+        pend = self.store.get(self.k("pending"), {})
+        pend.pop(order.client_order_id, None)
+        self.store.put(self.k("pending"), pend)
+        return res, status
+
+    def reconcile_unknown(self) -> list[dict]:
+        """Resolve orders whose outcome is unknown. Simulator: if the broker never
+        produced an event for the id, it never executed. Testnet: ask the exchange
+        by client id and apply any fill to the ledger."""
+        out = []
+        u = self.unknown_orders()
+        for cid, o in list(u.items()):
+            try:
+                if hasattr(self.broker, "query_order"):
+                    r = self.broker.query_order(o["symbol"], cid)
+                    if r is not None and Decimal(r.get("executedQty", "0")) > 0:
+                        self.broker.apply_fill(o["symbol"], o["side"], Decimal(r["executedQty"]),
+                                               Decimal(r["cummulativeQuoteQty"]))
+                    resolved = r is None or r.get("status") in ("FILLED", "CANCELED", "EXPIRED", "REJECTED",
+                                                                 "EXPIRED_IN_MATCH")
+                else:
+                    resolved = not any(e.client_order_id == cid for e in self.broker.events)
+            except Exception as e:  # noqa: BLE001
+                self.store.error("reconcile", f"{cid}: {type(e).__name__}")
+                continue
+            if resolved:
+                self.risk.order_terminal(ACCOUNT, cid)
+                u.pop(cid)
+                self.store.decision("reconcile", cid, "resolved", o)
+                out.append({"cid": cid, "resolved": True})
+        self.store.put(self.k("unknown_orders"), u)
+        return out
 
     def _close(self, p: Position, reason: str) -> dict:
         q = self.quotes.get(p.instrument.symbol) or self.binance.quote(p.instrument.symbol)
@@ -303,27 +368,41 @@ class CompanyRuntime:
                          Intent.REDUCE, p.quantity, OrderType.LIMIT, limit_price=limit,
                          created_at=datetime.now(timezone.utc))
         avg = p.avg_price
-        self.state.accounts[ACCOUNT].last_heartbeat = datetime.now(timezone.utc)
-        res = self.gateway.submit(o, q, datetime.now(timezone.utc))
-        self._record_order(o, res, reason)
-        if res.event and res.event.avg_fill_price:
-            fee = res.event.avg_fill_price * p.quantity * self.broker.fee_bps / Decimal("10000")
-            pnl = float(((res.event.avg_fill_price - avg) * p.quantity - fee) * USDT_SAR)
-            ct = self.store.get("closed_trades", [])
-            ct.append(pnl)
-            self.store.put("closed_trades", ct[-500:])
-            stops = self.store.get("stops", {}); stops.pop(p.instrument.symbol, None); self.store.put("stops", stops)
-            self.store.notify("position_closed", f"[PAPER] Closed {p.instrument.symbol}",
-                              f"{reason}; P&L {pnl:+.2f} SAR (simulated)", True)
+        res, status = self._submit(o, q, reason)
+        ev = res.event
+        if ev and ev.avg_fill_price and ev.filled_qty > 0:
+            filled = ev.filled_qty                      # may be partial (IOC)
+            stops = self.store.get(self.k("stops"), {})
+            s = stops.get(p.instrument.symbol, {})
+            entry_fee_total = Decimal(str(s.get("entry_fee", 0)))
+            entry_qty = Decimal(str(s.get("qty", p.quantity))) or p.quantity
+            entry_fee = entry_fee_total * filled / entry_qty
+            exit_fee = ev.avg_fill_price * filled * self.broker.fee_bps / Decimal("10000")
+            pnl = float(((ev.avg_fill_price - avg) * filled - exit_fee - entry_fee) * USDT_SAR)
+            sid = s.get("sid")
+            ct = self.store.get(self.k("closed_trades"), [])
+            ct.append({"pnl": pnl, "sid": sid, "symbol": p.instrument.symbol, "ts": iso()})
+            self.store.put(self.k("closed_trades"), ct[-500:])
+            if p.instrument in self.broker.positions:     # residual remains: keep its protection
+                s["entry_fee"] = float(entry_fee_total - entry_fee)
+                s["qty"] = float(entry_qty - filled)
+                stops[p.instrument.symbol] = s
+            else:
+                stops.pop(p.instrument.symbol, None)
+            self.store.put(self.k("stops"), stops)
+            self.store.notify("position_closed", f"[PAPER] Closed {filled} {p.instrument.symbol}",
+                              f"{reason}; net P&L {pnl:+.2f} SAR incl. fees (simulated)", True)
         self.mark_to_market()
-        return {"symbol": p.instrument.symbol, "approved": res.decision.approved, "reasons": res.decision.reasons}
+        return {"symbol": p.instrument.symbol, "approved": res.decision.approved, "reasons": res.decision.reasons,
+                "status": status}
 
     def _try_entry(self, sym: str, sig: dict, params: dict, sid: int) -> dict:
-        st = self.state.accounts[ACCOUNT]
         q = self.quotes.get(sym)
         if q is None:
             return {"symbol": sym, "skipped": "no quote"}
-        last_bar = self.store.get("last_entry_bar", {})
+        if self.unknown_orders():
+            return {"symbol": sym, "skipped": "unresolved order outcomes: entries blocked"}
+        last_bar = self.store.get(self.k("last_entry_bar"), {})
         if last_bar.get(sym) == sig["bar_ts"]:
             return {"symbol": sym, "skipped": "already acted on this bar"}
         bt = self.workforce.run("quant.backtest", symbol=sym, params=params)
@@ -340,11 +419,13 @@ class CompanyRuntime:
                     "max_open_positions": self.config.accounts[0].max_open_positions,
                     "proposer": "TEC", "strategy_name": f"trend_rsi#{sid}"}
         verdict = run_board(self.workforce, proposal, self.rng)
-        last_bar[sym] = sig["bar_ts"]; self.store.put("last_entry_bar", last_bar)
+        last_bar[sym] = sig["bar_ts"]; self.store.put(self.k("last_entry_bar"), last_bar)
         self.store.decision("review_board", sym, "approved" if verdict["approved"] else "rejected",
                             {"proposal": {k: v for k, v in proposal.items() if k not in ("forecast",)}, "verdict": verdict})
         if not verdict["approved"]:
             return {"symbol": sym, "board": "rejected", "yes": verdict["yes"]}
+        if self.state.kill_switch:                      # emergency stop wins, re-checked right before submit
+            return {"symbol": sym, "skipped": "kill switch engaged"}
         a = self.config.accounts[0]
         price = q.ask
         stop_d = Decimal(str(stop))
@@ -360,33 +441,59 @@ class CompanyRuntime:
                          Instrument(sym, Market.CRYPTO_SPOT, "USDT"), Side.BUY, Intent.OPEN, qty, OrderType.LIMIT,
                          limit_price=limit, protective_stop=stop_d.quantize(Decimal("0.00000001")),
                          strategy_id="trend_rsi", strategy_version=str(sid), created_at=datetime.now(timezone.utc))
-        res = self.gateway.submit(o, q, datetime.now(timezone.utc))
-        self._record_order(o, res, f"trend_rsi#{sid}")
-        if res.event and res.event.status.value == "filled":
-            stops = self.store.get("stops", {})
-            stops[sym] = {"stop": stop, "take": take, "opened": iso()}
-            self.store.put("stops", stops)
+        res, status = self._submit(o, q, f"trend_rsi#{sid}")
+        ev = res.event
+        if ev and ev.filled_qty > 0 and ev.avg_fill_price:
+            stops = self.store.get(self.k("stops"), {})
+            stops[sym] = {"stop": stop, "take": take, "opened": iso(), "sid": sid, "qty": float(ev.filled_qty),
+                          "entry_fee": float(ev.avg_fill_price * ev.filled_qty * self.broker.fee_bps / Decimal("10000"))}
+            self.store.put(self.k("stops"), stops)
         self.mark_to_market()
-        return {"symbol": sym, "risk_approved": res.decision.approved, "reasons": res.decision.reasons,
-                "status": res.event.status.value if res.event else None}
+        return {"symbol": sym, "risk_approved": res.decision.approved, "reasons": res.decision.reasons, "status": status}
+
+    def _venue_heartbeat(self) -> None:
+        """Authenticated venue check. Simulator: local and always up. Testnet:
+        signed account call; failure blocks new exposure via heartbeat staleness."""
+        if not hasattr(self.broker, "ping_account"):
+            self.state.accounts[ACCOUNT].last_heartbeat = datetime.now(timezone.utc)
+            return
+        try:
+            ok = self.broker.ping_account()
+            self.venue_ok, self.venue_error = bool(ok), (None if ok else "account check returned no balances")
+        except Exception as e:  # noqa: BLE001
+            self.venue_ok, self.venue_error = False, f"{type(e).__name__}: {str(e)[:150]}"
+        if self.venue_ok:
+            self.state.accounts[ACCOUNT].last_heartbeat = datetime.now(timezone.utc)
+        else:
+            self.store.error("venue", self.venue_error or "down")
 
     # ============================================================ the loop
-    def cycle(self) -> dict:
+    def cycle(self, blocking: bool = True) -> dict:
+        if not self._exec.acquire(blocking=blocking):
+            return {"skipped": "a cycle is already running"}
+        try:
+            return self._cycle()
+        finally:
+            self._exec.release()
+
+    def _cycle(self) -> dict:
         t0 = time.perf_counter()
         self.cycle_no += 1
         now = datetime.now(timezone.utc)
         log: dict = {"cycle": self.cycle_no, "ts": iso(now), "actions": []}
         W = self.workforce
-        # 1) surveillance: quotes in parallel
+        # 1) surveillance: quotes in parallel; venue heartbeat; resolve unknown orders; resting orders
         scans = [W.submit("market.scan", use_cache=False, symbol=s) for s in WATCHLIST]
-        ok_quotes = sum(1 for f in scans if f.result(timeout=30).status == "ok")
-        if ok_quotes:
-            self.state.accounts[ACCOUNT].last_heartbeat = datetime.now(timezone.utc)
-        log["quotes_ok"] = ok_quotes
+        log["quotes_ok"] = sum(1 for f in scans if f.result(timeout=30).status == "ok")
+        self._venue_heartbeat()
+        if self.unknown_orders():
+            log["reconciled"] = self.reconcile_unknown()
+        if hasattr(self.broker, "check_resting"):
+            for order, ev in self.broker.check_resting():
+                self.gateway.on_order_event(order, ev, datetime.now(timezone.utc))
         # 2) data engineering: bars (cached for a fraction of a bar)
         W.cache_ttl_s = 60
-        dq = [W.submit("data.quality", symbol=s) for s in WATCHLIST]
-        for f in dq:
+        for f in [W.submit("data.quality", symbol=s) for s in WATCHLIST]:
             f.result(timeout=60)
         have = [s for s in WATCHLIST if s in self.bars]
         # 3) technical + forecasting + quant
@@ -402,8 +509,8 @@ class CompanyRuntime:
         # 4) portfolio + risk
         W.run("portfolio.mark", use_cache=False)
         W.run("risk.report", use_cache=False)
-        # 5) exits first (stops / targets / exit signals)
-        stops = self.store.get("stops", {})
+        # 5) exits first (simulated stops/targets checked once per cycle, not resting orders)
+        stops = self.store.get(self.k("stops"), {})
         for inst, pos in list(self.broker.positions.items()):
             sym = inst.symbol
             q = self.quotes.get(sym)
@@ -411,9 +518,9 @@ class CompanyRuntime:
             s = stops.get(sym, {})
             reason = None
             if q and s.get("stop") and float(q.bid) <= s["stop"]:
-                reason = "protective stop hit"
+                reason = "protective stop hit (polled)"
             elif q and s.get("take") and float(q.bid) >= s["take"]:
-                reason = "take-profit reached"
+                reason = "take-profit reached (polled)"
             elif sig.get("action") == "exit":
                 reason = "exit signal"
             if reason:
@@ -440,7 +547,7 @@ class CompanyRuntime:
         if self.cycle_no % 30 == 3:      # backtesting desk re-validates the champion on fresh data
             for s in have:
                 W.submit("quant.backtest", symbol=s, params=p)
-        if self.cycle_no % 360 == 2:     # ~every 6 h at 60 s cycles
+        if self.cycle_no % 360 == 2:     # ~every 6 h at 60 s cycles (research only; no auto-promotion)
             seed = self.rng.randrange(1 << 30)
             W.submit("strategy.mutate", use_cache=False, params=p, seed=seed)
             W.submit("improve.evaluate", use_cache=False, seed=seed)
@@ -462,12 +569,15 @@ class CompanyRuntime:
         self.running = False
 
     # ============================================================ reports
+    def trade_pnls(self) -> list[float]:
+        return [t["pnl"] if isinstance(t, dict) else t for t in self.store.get(self.k("closed_trades"), [])]
+
     def daily_report(self) -> dict:
         s = self.store
-        ct = s.get("closed_trades", [])
+        ct = self.trade_pnls()
         return {"ts": iso(), "equity_sar": float(self.state.accounts[ACCOUNT].current_equity_sar),
-                "open_positions": len(self.broker.positions), "closed_trades": len(ct),
-                "realized_pnl_sar": sum(ct), "wins": sum(1 for x in ct if x > 0),
+                "venue": self.execution_venue, "open_positions": len(self.broker.positions), "closed_trades": len(ct),
+                "realized_pnl_sar_net": round(sum(ct), 2), "wins": sum(1 for x in ct if x > 0),
                 "orders_today": s.one("SELECT COUNT(*) FROM orders WHERE ts >= date('now')"),
                 "rejections_today": s.one("SELECT COUNT(*) FROM orders WHERE ts >= date('now') AND risk_approved=0"),
                 "errors_today": s.one("SELECT COUNT(*) FROM errors WHERE ts >= date('now')"),

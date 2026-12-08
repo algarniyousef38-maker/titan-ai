@@ -135,58 +135,99 @@ class BTResult:
         return asdict(self)
 
 
-def backtest(params: TrendParams, o, h, l, c, fee_bps=10.0, slip_bps=5.0, risk_frac=0.01,
-             bars_per_year=24 * 365) -> BTResult:
+def backtest(params: TrendParams, o, h, l, c, fee_bps=10.0, slip_bps=5.0, risk_frac=0.005,
+             bars_per_year=24 * 365, start: int = 0) -> BTResult:
+    """Long-only, decisions on bar close, fills at the next bar's open.
+
+    Conservative conventions (documented, tested):
+    - entry fills at the open of the bar after the signal; that same bar is
+      then checked for stop/target
+    - gap through the stop exits at the open; a trend-exit signal exits at
+      the next open, before any intrabar check
+    - if one bar touches both stop and target, the STOP is assumed first
+    - equity is marked to market every bar; an open position at the end is
+      closed at the last close with costs
+    - `start`: only fills at bar index >= start count, and metrics cover
+      bars >= start (strict out-of-sample boundary)
+    """
+    n = len(c)
+    pf_cap = 99.0
+    if n - start < max(params.slow, params.atr_len) + 5 or start >= n:
+        return BTResult(0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, max(0, n - start), fee_bps, slip_bps)
     f, s = sma(c, params.fast), sma(c, params.slow)
     r, a = rsi(c, params.rsi_len), atr(h, l, c, params.atr_len)
     cost = (fee_bps + slip_bps) / 1e4
-    eq, peak, mdd = 1.0, 1.0, 0.0
-    pos = None  # (entry, stop, take, frac)
-    pnl_trades, rets, in_mkt = [], [], 0
-    for i in range(1, len(c) - 1):
-        prev_eq = eq
-        if pos:
-            entry, stop, take, frac = pos
-            in_mkt += 1
-            exit_px = None
-            if o[i + 1] <= stop:
-                exit_px = o[i + 1]                    # gap through stop
-            elif l[i + 1] <= stop:
-                exit_px = stop
-            elif h[i + 1] >= take:
-                exit_px = take
-            elif f[i] is not None and s[i] is not None and f[i] < s[i]:
-                exit_px = o[i + 1]
-            if exit_px is not None:
-                gross = exit_px * (1 - cost) / (entry * (1 + cost)) - 1
-                eq *= 1 + frac * gross
-                pnl_trades.append(frac * gross)
-                pos = None
-        if pos is None and None not in (f[i], s[i], f[i - 1], s[i - 1], r[i], a[i]) and a[i] > 0:
+    realized = 1.0
+    pos = None          # dict(entry, stop, take, frac)
+    exit_next = False
+    pnl_trades: list[float] = []
+    eq_series: list[float] = []
+    in_mkt = 0
+
+    def close(px):
+        nonlocal realized, pos
+        g = px * (1 - cost) / (pos["entry"] * (1 + cost)) - 1
+        realized *= 1 + pos["frac"] * g
+        pnl_trades.append(pos["frac"] * g)
+        pos = None
+
+    def intrabar(j):
+        if l[j] <= pos["stop"]:
+            close(min(pos["stop"], o[j]) if o[j] <= pos["stop"] else pos["stop"])
+        elif h[j] >= pos["take"]:
+            close(pos["take"])
+
+    for j in range(1, n):
+        i = j - 1                                     # decision bar (closed)
+        if pos is not None:
+            if o[j] <= pos["stop"]:
+                close(o[j])                           # gap through stop
+            elif exit_next:
+                close(o[j])
+            else:
+                intrabar(j)
+        exit_next = False
+        if pos is None and j >= max(start, 1) and None not in (f[i], s[i], r[i], a[i]) and i >= 1 \
+                and f[i - 1] is not None and s[i - 1] is not None and a[i] > 0:
             if f[i - 1] <= s[i - 1] and f[i] > s[i] and r[i] < params.rsi_max:
-                entry = o[i + 1]
-                stop = entry - params.stop_atr * a[i]
-                take = entry + params.take_atr * a[i]
-                frac = min(1.0, risk_frac / max((entry - stop) / entry, 1e-9))
-                pos = (entry, stop, take, frac)
-        rets.append(eq / prev_eq - 1)
-        peak = max(peak, eq)
-        mdd = max(mdd, 1 - eq / peak)
+                entry = o[j]
+                stop, take = entry - params.stop_atr * a[i], entry + params.take_atr * a[i]
+                if stop > 0:
+                    frac = min(1.0, risk_frac / max((entry - stop) / entry, 1e-9))
+                    pos = {"entry": entry, "stop": stop, "take": take, "frac": frac}
+                    intrabar(j)                       # entry bar can already hit stop/target
+        if pos is not None:
+            if f[j] is not None and s[j] is not None and f[j] < s[j]:
+                exit_next = True
+            if j == n - 1:
+                close(c[j])                           # end of data: flatten at last close
+        mtm = realized if pos is None else realized * (1 + pos["frac"] * (c[j] * (1 - cost) / (pos["entry"] * (1 + cost)) - 1))
+        if j >= start:
+            eq_series.append(mtm)
+            in_mkt += pos is not None
+    rets = [eq_series[k] / eq_series[k - 1] - 1 for k in range(1, len(eq_series))]
+    peak, mdd = eq_series[0], 0.0
+    for e in eq_series:
+        peak = max(peak, e)
+        mdd = max(mdd, 1 - e / peak)
     wins = [p for p in pnl_trades if p > 0]
     losses = [-p for p in pnl_trades if p < 0]
-    mu = sum(rets) / len(rets) if rets else 0
-    sd = math.sqrt(sum((x - mu) ** 2 for x in rets) / len(rets)) if rets else 0
-    return BTResult(len(pnl_trades), len(wins) / len(pnl_trades) if pnl_trades else 0.0, eq - 1, mdd,
-                    (mu / sd * math.sqrt(bars_per_year)) if sd > 0 else 0.0,
-                    (sum(wins) / sum(losses)) if losses else (float("inf") if wins else 0.0),
-                    in_mkt / max(1, len(c)), len(c), fee_bps, slip_bps)
+    mu = sum(rets) / len(rets) if rets else 0.0
+    sd = math.sqrt(sum((x - mu) ** 2 for x in rets) / len(rets)) if rets else 0.0
+    base = eq_series[0] if eq_series else 1.0
+    pf = (sum(wins) / sum(losses)) if losses else (pf_cap if wins else 0.0)
+    return BTResult(len(pnl_trades), len(wins) / len(pnl_trades) if pnl_trades else 0.0,
+                    (eq_series[-1] / base - 1) if eq_series else 0.0, mdd,
+                    (mu / sd * math.sqrt(bars_per_year)) if sd > 0 else 0.0, min(pf, pf_cap),
+                    in_mkt / max(1, len(eq_series)), len(eq_series), fee_bps, slip_bps)
 
 
 def walk_forward(params: TrendParams, o, h, l, c, split=0.7, **kw) -> dict:
+    """In-sample = bars [0, k); out-of-sample = fills and metrics from bar k on.
+    Indicators for the OOS run see only past bars (they are causal)."""
     k = int(len(c) * split)
-    warm = max(params.slow, params.atr_len) + 2
     ins = backtest(params, o[:k], h[:k], l[:k], c[:k], **kw)
-    oos = backtest(params, o[k - warm:], h[k - warm:], l[k - warm:], c[k - warm:], **kw)
+    oos = backtest(params, o, h, l, c, start=k, **kw)
     return {"in_sample": ins.as_dict(), "out_of_sample": oos.as_dict(), "split_index": k}
 
 

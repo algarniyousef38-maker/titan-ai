@@ -101,7 +101,9 @@ const T={
  confirm_kill:"تفعيل إيقاف الطوارئ؟ سيمنع أي صفقة جديدة.",flatten:"وأغلق كل المراكز الورقية أيضًا؟",
  release_prompt:"لتحرير الإيقاف أعد إدخال رمز المالك:",cycle:"دورة",lastcycle:"آخر دورة",tokens:"التوكن",
  caps:"الحدود المعتمدة",planning:"رأس المال المخطط",options:"سقف الأوبشن",alloc:"المخصص الورقي",withdraw:"السحب والتحويل",
- forbidden:"ممنوع",owner_only:"للمالك فقط",never:"ممنوع دائمًا",perm:"الصلاحية",dept:"الإدارة",report:"تقرير الرئيس التنفيذي"},
+ forbidden:"ممنوع",evidence:"الأدلة التشغيلية",venue:"جهة التنفيذ",recon:"المطابقة",unknown:"أوامر مجهولة النتيجة",
+ datasrc:"مصدر البيانات",fn_ok:"وظائف تعمل",fn_blocked:"وظائف محجوبة",fn_none:"لم تعمل بعد",
+ polled:"الوقف والهدف يُفحصان كل دورة (ليسا أوامر قائمة لدى الوسيط). الأرباح محاكاة بعد خصم رسوم مقدّرة.",owner_only:"للمالك فقط",never:"ممنوع دائمًا",perm:"الصلاحية",dept:"الإدارة",report:"تقرير الرئيس التنفيذي"},
  en:{overview:"Overview",org:"Org chart",markets:"Markets",positions:"Trades & positions",strategies:"Strategies",
  resources:"Resources & tokens",log:"Decisions & errors",notif:"Notifications",perms:"Permissions",kill:"⛔ EMERGENCY STOP",
  killed:"⛔ STOP ENGAGED — release",logout:"Log out",login_t:"Owner login",login_s:"Enter the owner token shown in the launcher window on your PC.",
@@ -116,7 +118,9 @@ const T={
  confirm_kill:"Engage emergency stop? No new trades will open.",flatten:"Also close all paper positions?",
  release_prompt:"Re-enter the owner token to release the stop:",cycle:"Cycle",lastcycle:"Last cycle",tokens:"Tokens",
  caps:"Approved caps",planning:"Planning capital",options:"Options cap",alloc:"Paper allocation",withdraw:"Withdrawals & transfers",
- forbidden:"blocked",owner_only:"Owner only",never:"Never allowed",perm:"Permission",dept:"Department",report:"CEO report"}};
+ forbidden:"blocked",evidence:"Operational evidence",venue:"Execution venue",recon:"Reconciliation",unknown:"unknown orders",
+ datasrc:"Market data",fn_ok:"Functions working",fn_blocked:"Functions blocked",fn_none:"Not run yet",
+ polled:"Stops/targets are polled each cycle (not resting broker orders). P&L is simulated, net of modelled fees.",owner_only:"Owner only",never:"Never allowed",perm:"Permission",dept:"Department",report:"CEO report"}};
 let L=localStorage.getItem("lang")||"ar", TOKEN=sessionStorage.getItem("tok")||"", TAB=new URLSearchParams(location.search).get("t")||"overview", D={};
 const $=s=>document.querySelector(s), t=k=>T[L][k]||k;
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -195,6 +199,16 @@ function render(){header();const a=$("#app");if(!D.ov){return}
    <tr><td>${t("withdraw")}</td><td class="neg">${t("forbidden")}</td></tr>
    <tr><td>risk/trade · daily loss</td><td class="mono">${pct(r.limits.risk_per_trade_pct)} · ${pct(r.limits.daily_loss_limit_pct)}</td></tr></table></div>
   </div>
+  ${(()=>{const e=o.evidence;if(!e)return "";const ok=v=>v?'<span class="pos">✓</span>':'<span class="neg">✗</span>';
+   return `<div class="card" style="margin-top:12px"><h3>${t("evidence")}</h3><table>
+   <tr><td>${t("venue")}</td><td>${esc(e.venue)} ${ok(e.venue_ok)} ${esc(e.venue_error||"")}</td></tr>
+   <tr><td>${t("recon")}</td><td>${ok(e.reconciliation_ok)} · ${t("unknown")}: ${e.unknown_orders}</td></tr>
+   <tr><td>${t("datasrc")}</td><td class="mono">${esc(e.market_data.source||"—")} · ${ftime(e.market_data.last_ok)}</td></tr>
+   <tr><td>${t("strategies")}</td><td>${esc(e.strategy.name)} v${e.strategy.version} · auto-promotion: ${e.strategy.auto_promotion?"on":"off"}</td></tr>
+   <tr><td>${t("fn_ok")} (${e.functions_working.length})</td><td class="sub mono">${esc(e.functions_working.join(", "))}</td></tr>
+   <tr><td>${t("fn_blocked")} (${e.functions_blocked.length})</td><td class="sub mono warn">${esc(e.functions_blocked.join(", "))}</td></tr>
+   <tr><td>${t("fn_none")} (${e.functions_not_run.length})</td><td class="sub mono">${esc(e.functions_not_run.join(", "))}</td></tr>
+   <tr><td colspan=2 class="sub">${t("polled")}</td></tr></table></div>`})()}
   <div class="card" style="margin-top:12px"><h3>${t("lastcycle")}</h3><pre class="mono" style="white-space:pre-wrap;margin:0;font-size:12px">${esc(JSON.stringify(o.last_cycle,null,1))}</pre></div>
   <div class="card" style="margin-top:12px"><h3>${t("report")}</h3>${D.rep?.summary_llm?.text?`<p>${esc(D.rep.summary_llm.text)}</p>`:""}
   <pre class="mono" style="white-space:pre-wrap;margin:0;font-size:12px">${esc(JSON.stringify({...D.rep,summary_llm:undefined,agents:undefined},null,1))}</pre></div>`;

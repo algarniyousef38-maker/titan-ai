@@ -10,16 +10,18 @@ limits, or moves funds.
 from __future__ import annotations
 
 import os
+import time
+from urllib.parse import urlparse
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from titan.company.departments import PERMISSIONS
-from titan.company.runtime import CompanyRuntime
+from titan.company.runtime import ACCOUNT, CompanyRuntime
 from titan.config import IBKR_OPTIONS_MAX_SAR, PLANNING_CAPITAL_SAR
 
 DASH = Path(__file__).resolve().parents[3] / "dashboard" / "index.html"
@@ -45,10 +47,38 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
         stop.set()
         rt.workforce.shutdown()
 
-    app = FastAPI(title="TITAN CAPITAL AI", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(title="TITAN CAPITAL AI", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    extra = [h.strip().lower() for h in os.environ.get("TITAN_ALLOWED_HOSTS", "").split(",") if h.strip()]
+    allowed_hosts = {"127.0.0.1", "localhost", "[::1]", "testserver", *extra}
+    fails: dict[str, list[float]] = {}
 
-    def auth(x_titan_token: str = Header(default="")):
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        host = (request.headers.get("host") or "").lower().rsplit(":", 1)[0] if not (request.headers.get("host") or "").startswith("[") \
+            else (request.headers.get("host") or "").lower().split("]")[0] + "]"
+        if host not in allowed_hosts:                       # DNS-rebinding / stray proxy protection
+            return JSONResponse({"detail": "host not allowed"}, 421)
+        origin = request.headers.get("origin")
+        if origin and urlparse(origin).hostname not in {h.strip("[]") for h in allowed_hosts}:
+            return JSONResponse({"detail": "origin not allowed"}, 403)
+        resp = await call_next(request)
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        return resp
+
+    def auth(request: Request, x_titan_token: str = Header(default="")):
+        ip = request.client.host if request.client else "?"
+        now = time.time()
+        recent = [t for t in fails.get(ip, []) if now - t < 300]
+        if len(recent) >= 10:
+            raise HTTPException(429, "too many failed attempts; wait 5 minutes")
         if not rt.verify_owner(x_titan_token):
+            fails[ip] = recent + [now]
             raise HTTPException(401, "owner token required")
 
     @app.get("/", include_in_schema=False)
@@ -63,7 +93,7 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
     def overview():
         ws = rt.workforce.stats()
         rep = rt.risk_report()
-        ct = rt.store.get("closed_trades", [])
+        ct = rt.trade_pnls()
         return {
             "mode": "PAPER", "live_trading": False, "cycle": rt.cycle_no, "last_cycle": rt.last_cycle,
             "running": rt.running, "agents": ws, "active_list": rt.workforce.active_now(), "risk": rep,
@@ -74,6 +104,28 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
                      "paper_allocation_sar": float(rt.config.accounts[0].allocation_sar), "withdrawals": False,
                      "transfers": False},
             "registry_seed_ms": rt.store.get("registry_seed_ms"),
+            "evidence": evidence(),
+        }
+
+    def evidence():
+        fn = {r["function"]: r for r in rt.store.q(
+            "SELECT function, SUM(status='ok') ok, SUM(status='blocked') blocked, SUM(status='error') err, MAX(ts) last "
+            "FROM task_log GROUP BY function")}
+        all_fns = sorted(rt.handlers)
+        sid, _, _ = rt.registry.champion()
+        ver = rt.store.one("SELECT version FROM strategies WHERE id=?", (sid,))
+        return {
+            "venue": rt.execution_venue, "venue_ok": rt.venue_ok, "venue_error": rt.venue_error,
+            "reconciliation_ok": rt.state.accounts[ACCOUNT].reconciliation_ok,
+            "unknown_orders": len(rt.unknown_orders()),
+            "market_data": {"source": rt.binance.host_used, "last_ok": rt.binance.last_ok.isoformat() if rt.binance.last_ok else None,
+                            "last_error": rt.binance.last_error},
+            "strategy": {"name": "trend_rsi", "version": ver, "auto_promotion": False},
+            "functions_working": [f for f in all_fns if (fn.get(f) or {}).get("ok")],
+            "functions_blocked": [f for f in all_fns if (fn.get(f) or {}).get("blocked") and not (fn.get(f) or {}).get("ok")],
+            "functions_not_run": [f for f in all_fns if f not in fn],
+            "stops_are_polled_not_resting": True,
+            "pnl_is_simulated_net_of_modelled_fees": True,
         }
 
     @app.get("/api/departments", dependencies=[Depends(auth)])
@@ -81,10 +133,10 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
         return rt.departments()
 
     @app.get("/api/departments/{key}/agents", dependencies=[Depends(auth)])
-    def dept_agents(key: str, limit: int = 50, offset: int = 0):
+    def dept_agents(key: str, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=100_000)):
         rows = rt.store.q("SELECT code, role, function, tasks_done, errors, last_active FROM agents WHERE dept=? "
                           "ORDER BY (last_active IS NULL), last_active DESC, id LIMIT ? OFFSET ?",
-                          (key, min(limit, 200), offset))
+                          (key, limit, offset))
         tasks = rt.store.q("SELECT ts, agent_code, function, status, ms, summary FROM task_log WHERE dept=? "
                            "ORDER BY id DESC LIMIT 30", (key,))
         return {"agents": rows, "recent_tasks": tasks}
@@ -164,7 +216,8 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
         return {"kill_switch": True, "closed": closed}
 
     @app.post("/api/kill/release", dependencies=[Depends(auth)])
-    def release(body: TokenBody):
+    def release(request: Request, body: TokenBody):
+        auth(request, body.token)                 # failed re-entries count toward the lockout
         try:
             rt.release_kill(body.token)          # token re-entered: second factor of intent
         except PermissionError as e:
@@ -173,6 +226,6 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
 
     @app.post("/api/cycle", dependencies=[Depends(auth)])
     def run_cycle():
-        return rt.cycle()
+        return rt.cycle(blocking=False)
 
     return app
