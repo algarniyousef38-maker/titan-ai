@@ -141,3 +141,12 @@ def test_paired_excess_ci_is_required(tmp_path):
     assert lo <= hi and "disclosure" in r.holdout
     if lo <= 0:
         assert r.verdict != "supported"
+
+
+def test_research_run_skips_unchanged_dataset(tmp_path):
+    from titan.company.runtime import CompanyRuntime
+    rt = CompanyRuntime(tmp_path, binance=daily(FakeBinance()), stooq=FakeStooq(), secret_store=DictSecrets(), seed=2)
+    rt.workforce.run("research.run", use_cache=False, seed=5)
+    n = rt.store.one("SELECT COUNT(*) FROM lab_experiment")
+    again = rt.workforce.run("research.run", use_cache=False, seed=6)
+    assert again.data.get("skipped") and rt.store.one("SELECT COUNT(*) FROM lab_experiment") == n

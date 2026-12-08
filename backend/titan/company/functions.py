@@ -257,6 +257,10 @@ def build_handlers(rt) -> dict:
         for sym in rt.research_symbols:
             bars[sym] = rt.binance.klines(sym, "1d", 1000)
         ds = lab.dataset_from_bars(bars, "1d", getattr(rt.binance, "host_used", None) or "binance-public")
+        if rt.store.one("SELECT COUNT(*) FROM lab_experiment WHERE dataset_hash=?", (ds["hash"],)):
+            # identical data already evaluated: re-running only inflates the trial count
+            return ok("research.run", {"dataset": ds["hash"], "bars": ds["bars"], "skipped": "dataset unchanged"},
+                      f"dataset {ds['hash']} unchanged since last run: skipped (no new trials)")
         lab.save_dataset(rt.store, ds)
         out = {}
         batch = f"{ds['hash']}:{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}:{seed}"
