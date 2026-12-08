@@ -265,3 +265,16 @@ def test_research_run_skips_unchanged_dataset(tmp_path):
     n = rt.store.one("SELECT COUNT(*) FROM lab_experiment")
     again = rt.workforce.run("research.run", use_cache=False, seed=6)
     assert again.data.get("skipped") and rt.store.one("SELECT COUNT(*) FROM lab_experiment") == n
+
+
+def test_invalid_data_is_rejected_before_holdout_access(tmp_path):
+    s, ds = _store(tmp_path), _ds()
+    bad = dict(ds, closes={k: list(v) for k, v in ds["closes"].items()})
+    bad["closes"]["BTCUSDT"][400] *= 3                    # bad tick
+    bad["closes"]["ETHUSDT"][100:110] = [bad["closes"]["ETHUSDT"][100]] * 10   # stale feed
+    probs = lab.validate_dataset(bad)
+    assert any("BTCUSDT" in p for p in probs) and any("ETHUSDT" in p for p in probs)
+    assert lab.validate_dataset(ds) == []
+    _open(s, bad, "b1")
+    assert lab.run_and_record(s, bad, "ts_trend", seed=1, batch="b1").verdict == "invalid_data"
+    assert s.one("SELECT COUNT(*) FROM lab_holdout_access") == 0

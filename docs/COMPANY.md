@@ -38,6 +38,7 @@ anything. Live trading stays off; there is no endpoint or code path to turn it o
   that starts after everything already seen. Pre-ledger experiments are back-filled as seen.
 - `supported` also needs a positive lower bound of the paired, block-bootstrapped (10-bar) CI of strategy minus
   buy-and-hold returns on the same bars, and a one-sided t above the Bonferroni threshold for the whole family.
+- Datasets are validated before any holdout access (gaps, non-positive/NaN closes, >60 % bar moves, stale runs); failures are recorded as `invalid_data` with no exposure.
 - Research results never route to execution; auto-promotion stays disabled.
 
 ## Operations

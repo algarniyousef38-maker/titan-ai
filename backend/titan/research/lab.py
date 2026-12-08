@@ -304,6 +304,28 @@ def dataset_from_bars(bars_by_symbol: dict, interval: str, source: str) -> dict:
             "closes": closes}
 
 
+def validate_dataset(ds: dict, max_gap_frac: float = 0.01, max_abs_ret: float = 0.6, max_flat_run: int = 5) -> list[str]:
+    """Checks run BEFORE any holdout access. Returns problems; empty list = usable."""
+    issues = []
+    n = ds.get("bars", 0)
+    if n and ds.get("gaps", 0) > max_gap_frac * n:
+        issues.append(f"{ds['gaps']} timestamp gaps (> {max_gap_frac:.0%} of bars)")
+    for sym, c in ds.get("closes", {}).items():
+        if any(not (x > 0) or x != x for x in c):
+            issues.append(f"{sym}: non-positive or NaN close")
+            continue
+        big = sum(1 for a, b in zip(c, c[1:]) if abs(b / a - 1) > max_abs_ret)
+        if big:
+            issues.append(f"{sym}: {big} bar-to-bar moves > {max_abs_ret:.0%} (bad tick or split?)")
+        run = longest = 1
+        for a, b in zip(c, c[1:]):
+            run = run + 1 if a == b else 1
+            longest = max(longest, run)
+        if longest > max_flat_run:
+            issues.append(f"{sym}: {longest} identical closes in a row (stale feed?)")
+    return issues
+
+
 def code_hash() -> str:
     import titan.research.lab as me
     return hashlib.sha256(inspect.getsource(me).encode()).hexdigest()[:16]
@@ -444,7 +466,7 @@ def prior_trials(store, hkey: str | None = None) -> int:
     """Trials so far; hkey=None counts the whole lab family (used for Bonferroni)."""
     if hkey is None:
         return store.one("SELECT COALESCE(SUM(json_array_length(grid)),0) FROM lab_experiment "
-                         "WHERE verdict NOT IN ('unavailable','insufficient_data')") or 0
+                         "WHERE verdict NOT IN ('unavailable','insufficient_data','invalid_data')") or 0
     return store.one("SELECT COALESCE(SUM(json_array_length(grid)),0) FROM lab_experiment WHERE hypothesis=?", (hkey,)) or 0
 
 
@@ -563,6 +585,11 @@ def run_and_record(store, ds: dict, hkey: str, seed: int, batch: str,
     """The only supported entry point for persisted research. Callers open the batch
     manifest first (open_batch); a hypothesis outside it is exploratory."""
     backfill_legacy_access(store)
+    problems = validate_dataset(ds)
+    if problems:                          # rejected before touching the holdout: no exposure recorded
+        res = ExperimentResult(hkey, "invalid_data", None, notes="; ".join(problems)[:500])
+        record(store, ds, res, seed, batch)
+        return res
     with store.immediate():
         plan = holdout_plan(store, ds, batch, hkey)
         if hkey in GENERATORS:          # reserve exposure before evaluating
