@@ -71,11 +71,16 @@ def anonymize(proposal: dict) -> dict:
     return {k: v for k, v in proposal.items() if k not in hidden}
 
 
+VETO_LENSES = ("risk", "statistics", "data_quality")
+
+
 def decide(votes: list[dict]) -> dict:
+    """>= 3 of 5 approvals AND no veto. Risk, statistics (evidence) and data quality are
+    vetoes: a majority can never outvote missing evidence, bad data or a risk breach."""
     yes = sum(v["approve"] for v in votes)
-    risk_ok = next(v["approve"] for v in votes if v["lens"] == "risk")
-    approved = yes >= 3 and risk_ok
-    return {"approved": approved, "yes": yes, "no": len(votes) - yes, "risk_veto": not risk_ok,
+    vetoes = [v["lens"] for v in votes if v["lens"] in VETO_LENSES and not v["approve"]]
+    approved = yes >= 3 and not vetoes
+    return {"approved": approved, "yes": yes, "no": len(votes) - yes, "risk_veto": "risk" in vetoes, "vetoes": vetoes,
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
 

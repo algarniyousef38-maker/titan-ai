@@ -288,3 +288,13 @@ def test_legacy_pin_not_migrated_if_values_differ(rt, monkeypatch):
     monkeypatch.setattr(F, "OWNER_APPROVED_CAPS", {"planning_capital_sar": "9999"})
     r = rt.workforce.run("security.audit", use_cache=False)
     assert r.data["findings"] and rt.state.kill_switch
+
+
+def test_statistics_and_data_quality_are_vetoes():
+    base = [{"lens": l, "approve": True} for l in review.LENSES]
+    for lens in ("statistics", "data_quality", "risk"):
+        votes = [dict(v, approve=(v["lens"] != lens)) for v in base]
+        d = review.decide(votes)
+        assert d["yes"] == 4 and not d["approved"] and lens in d["vetoes"]
+    votes = [dict(v, approve=(v["lens"] != "regime")) for v in base]
+    assert review.decide(votes)["approved"]                 # costs/regime remain ordinary votes
