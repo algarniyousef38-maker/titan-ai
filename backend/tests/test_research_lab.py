@@ -150,3 +150,34 @@ def test_research_run_skips_unchanged_dataset(tmp_path):
     n = rt.store.one("SELECT COUNT(*) FROM lab_experiment")
     again = rt.workforce.run("research.run", use_cache=False, seed=6)
     assert again.data.get("skipped") and rt.store.one("SELECT COUNT(*) FROM lab_experiment") == n
+
+
+def test_same_batch_repeat_is_exploratory(tmp_path, monkeypatch):
+    _force_pass(monkeypatch)
+    s, ds = _store(tmp_path), _ds()
+    lab.save_dataset(s, ds)
+    assert lab.run_and_record(s, ds, "ts_trend", seed=1, batch="b1").verdict == "supported"
+    assert lab.run_and_record(s, ds, "ts_trend", seed=2, batch="b1").verdict == "exploratory"
+
+
+def test_changed_symbol_universe_cannot_reuse_holdout(tmp_path, monkeypatch):
+    _force_pass(monkeypatch)
+    s, ds = _store(tmp_path), _ds()
+    lab.save_dataset(s, ds)
+    lab.run_and_record(s, ds, "ts_trend", seed=1, batch="b1")
+    fb = daily(FakeBinance(), 700)
+    subset = lab.dataset_from_bars(
+        {k: fb.klines(k, "1d") for k in ("BTCUSDT", "ETHUSDT")}, "1d", "fake")
+    lab.save_dataset(s, subset)
+    assert lab.run_and_record(s, subset, "ts_trend", seed=2, batch="b2").verdict == "exploratory"
+
+
+def test_failed_evaluation_reserves_holdout(tmp_path, monkeypatch):
+    s, ds = _store(tmp_path), _ds()
+    lab.save_dataset(s, ds)
+    def fail(*args, **kwargs):
+        raise RuntimeError("interrupted evaluation")
+    monkeypatch.setattr(lab, "run_experiment", fail)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        lab.run_and_record(s, ds, "ts_trend", seed=1, batch="b1")
+    assert lab.holdout_plan(s, ds, batch="b2")["mode"] == "exploratory"
