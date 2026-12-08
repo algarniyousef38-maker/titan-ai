@@ -28,19 +28,53 @@ PREFIX = {
 }
 
 
-def seed_registry(store: Store) -> int:
-    """Create the identities once. Idempotent."""
-    n = store.one("SELECT COUNT(*) FROM agents")
-    if n:
-        return n
+def _registry_rows() -> list[tuple]:
     rows, i, per_dept = [], 0, {}
     for d, r in all_roles():
         for _ in range(r.headcount):
             i += 1
             per_dept[d.key] = per_dept.get(d.key, 0) + 1
             rows.append((i, f"{PREFIX[d.key]}-{per_dept[d.key]:06d}", d.key, r.key, r.function))
-    store.many("INSERT INTO agents(id,code,dept,role,function) VALUES(?,?,?,?,?)", rows)
-    return i
+    return rows
+
+
+def seed_registry(store: Store) -> int:
+    """Create the identities, or re-align them when the org chart changed.
+
+    Idempotent. A database seeded by an older version keeps its row count but
+    can lack a role added later (e.g. research_scientist); the workforce then
+    has no agent for that function and its tasks die before they are logged.
+    So the stored registry is compared with the current org chart and rebuilt
+    on any difference, keeping each agent's counters when its code and role
+    are unchanged.
+    """
+    rows = _registry_rows()
+    want: dict[tuple, list] = {}
+    for i, _code, dept, role, fn in rows:            # ids are contiguous per role, so ranges describe the chart
+        w = want.setdefault((dept, role, fn), [i, i, 0])
+        w[1], w[2] = i, w[2] + 1
+    have = {(r["dept"], r["role"], r["function"]): [r["lo"], r["hi"], r["n"]] for r in store.q(
+        "SELECT dept, role, function, MIN(id) lo, MAX(id) hi, COUNT(*) n FROM agents GROUP BY dept, role, function")}
+    if have == want:
+        return len(rows)
+    if not have:
+        store.many("INSERT INTO agents(id,code,dept,role,function) VALUES(?,?,?,?,?)", rows)
+        return len(rows)
+    kept = {(r["code"], r["role"]): (r["tasks_done"], r["errors"], r["last_active"])
+            for r in store.q("SELECT code, role, tasks_done, errors, last_active FROM agents")}
+    full = [row + kept.get((row[1], row[3]), (0, 0, None)) for row in rows]
+    with store._lock:
+        c = store._c
+        c.execute("BEGIN")
+        try:
+            c.execute("DELETE FROM agents")
+            c.executemany("INSERT INTO agents(id,code,dept,role,function,tasks_done,errors,last_active) "
+                          "VALUES(?,?,?,?,?,?,?,?)", full)
+            c.execute("COMMIT")
+        except Exception:
+            c.execute("ROLLBACK")
+            raise
+    return len(rows)
 
 
 @dataclass
@@ -104,8 +138,13 @@ class Workforce:
                     self.cache_hits += 1
                 r = hit[1]
                 return TaskResult(r.function, r.agent, r.status, r.data, True, 0, r.summary)
-        dept, role = self._fn_role[function]
-        agent = self._next_agent(role)
+        try:
+            dept, role = self._fn_role[function]
+            agent = self._next_agent(role)
+        except Exception as e:  # no agent can take it: record instead of dying silently in the Future
+            msg = f"no agent for {function}: {type(e).__name__}: {e}"[:300]
+            self.store.error("workforce", msg)
+            return TaskResult(function, "-", "error", None, summary=msg)
         with self._lock:
             self._active[agent] = function
             self.peak_active = max(self.peak_active, len(self._active))
