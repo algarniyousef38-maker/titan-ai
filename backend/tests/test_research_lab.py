@@ -14,7 +14,7 @@ def _ds(n=700):
 
 
 def test_lab_cannot_reach_execution():
-    src = pathlib.Path(lab.__file__).read_text()
+    src = pathlib.Path(lab.__file__).read_text(encoding="utf-8")
     mods = {n.module for n in ast.walk(ast.parse(src)) if isinstance(n, ast.ImportFrom) and n.module} | \
            {a.name for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Import) for a in n.names}
     assert not any(m and ("execution" in m or "adapters" in m or "runtime" in m or "risk" in m) for m in mods)

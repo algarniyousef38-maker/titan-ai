@@ -194,7 +194,7 @@ class CompanyRuntime:
             raise RuntimeError("Windows Credential Manager (keyring) unavailable; refusing to store the owner token "
                                "in a plain file. Set TITAN_ALLOW_FILE_TOKEN=1 only for local development.")
         if p.exists():
-            return p.read_text().strip()
+            return p.read_text(encoding="utf-8").strip()
         tok = pysecrets.token_urlsafe(24)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(tok)
