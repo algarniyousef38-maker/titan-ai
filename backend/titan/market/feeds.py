@@ -96,6 +96,30 @@ class StooqDaily:
                     "stooq-delayed") for r in rows[-400:]]
 
 
+class AlphaVantageDaily:
+    """US equities daily bars via Alpha Vantage (free key, ~25 requests/day).
+    Delayed data: monitoring/backtesting only. Key: alpha_vantage_key."""
+
+    def __init__(self, key: str, fetch=_get):
+        self._key, self._fetch = key, fetch
+        self.last_error: str | None = None
+
+    def bars(self, symbol: str) -> list[Bar]:
+        try:
+            d = json.loads(self._fetch("https://www.alphavantage.co/query?function=TIME_SERIES_DAILY"
+                                       f"&symbol={symbol.upper()}&outputsize=compact&apikey={self._key}"))
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            self.last_error = type(e).__name__
+            raise FeedError(self.last_error)
+        ts = d.get("Time Series (Daily)")
+        if not ts:
+            self.last_error = (d.get("Note") or d.get("Information") or d.get("Error Message") or "no data")[:200]
+            raise FeedError(self.last_error)
+        return [Bar(datetime.fromisoformat(k).replace(tzinfo=timezone.utc), Decimal(v["1. open"]), Decimal(v["2. high"]),
+                    Decimal(v["3. low"]), Decimal(v["4. close"]), Decimal(v["5. volume"]), "alphavantage-delayed")
+                for k, v in sorted(ts.items())]
+
+
 class EdgarFacts:
     """SEC EDGAR XBRL company facts (free, official). SEC asks for a
     descriptive User-Agent with contact info; set TITAN_SEC_UA on the PC."""

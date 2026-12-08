@@ -219,3 +219,30 @@ def test_indicators_basic():
     assert Q.rsi(x)[-1] == 100.0
     bs = Q.black_scholes(100, 100, 1, 0.2, rate=0.0)
     assert bs["price"] == pytest.approx(7.9656, abs=1e-3)
+
+
+def test_promotion_rule_rejects_negative_in_sample():
+    from titan.company.improvement import promotion_ok
+    base = {"is_sharpe": 0.5, "oos_sharpe": 0.3, "oos_max_dd": 0.03, "oos_trades": 10, "oos_pf": 1.1}
+    lucky = {"is_sharpe": -3.46, "oos_sharpe": 1.28, "oos_max_dd": 0.025, "oos_trades": 12, "oos_pf": 1.77}
+    good = {"is_sharpe": 0.8, "oos_sharpe": 0.9, "oos_max_dd": 0.03, "oos_trades": 12, "oos_pf": 1.4}
+    assert not promotion_ok(lucky, base)
+    assert promotion_ok(good, base)
+
+
+def test_weak_champion_is_rolled_back_on_start(tmp_path):
+    import json
+    from titan.store.db import Store
+    s = Store(tmp_path / "x.db")
+    reg = StrategyRegistry(s)
+    cid, p, _ = reg.champion()
+    s.exec("UPDATE strategies SET status='retired' WHERE id=?", (cid,))
+    reg._insert(Q.TrendParams(fast=10, slow=40), "champion", {"is_sharpe": -3.46, "oos_sharpe": 1.28}, cid, "old rule")
+    reg2 = StrategyRegistry(s)
+    _, restored, _ = reg2.champion()
+    assert restored == p
+
+
+def test_equity_exact_without_trades(rt):
+    rt.cycle()
+    assert rt.risk_report()["equity_sar"] == 2000.0

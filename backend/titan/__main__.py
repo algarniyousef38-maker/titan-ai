@@ -1,4 +1,4 @@
-"""Start TITAN CAPITAL AI:  python -m titan  [--port 8765] [--every 60]"""
+"""Start TITAN CAPITAL AI:  python -m titan  [--port 8766] [--every 60]"""
 from __future__ import annotations
 
 import argparse
@@ -8,7 +8,7 @@ import sys
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="titan")
     ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--port", type=int, default=8766)
     ap.add_argument("--every", type=int, default=60, help="seconds between company cycles")
     ap.add_argument("--data", default="data")
     ap.add_argument("--workers", type=int, default=8)

@@ -28,11 +28,36 @@ def guard(changes: dict) -> None:
         raise ProtectedSetting(f"improvement may not change: {sorted(bad)}")
 
 
+def promotion_ok(cand: dict, base: dict) -> bool:
+    """A candidate must be good on BOTH segments, not just lucky out of sample:
+    positive in-sample and out-of-sample Sharpe, beat the champion OOS by a
+    margin, not lose to it in-sample, keep drawdown in check and trade enough."""
+    return (cand["is_sharpe"] > 0 and cand["oos_sharpe"] > 0
+            and cand["is_sharpe"] >= base["is_sharpe"] - 0.25
+            and cand["oos_sharpe"] > base["oos_sharpe"] + 0.1
+            and cand["oos_max_dd"] <= max(base["oos_max_dd"], 0.01) * 1.1
+            and cand["oos_trades"] >= 8 and cand["oos_pf"] > 1.0)
+
+
 class StrategyRegistry:
     def __init__(self, store: Store):
         self.s = store
         if not self.s.one("SELECT COUNT(*) FROM strategies WHERE name=?", (STRATEGY,)):
             self._insert(TrendParams(), "champion", {}, None, "initial default version")
+        self._revalidate_champion()
+
+    def _revalidate_champion(self) -> None:
+        """Champions promoted under an older, weaker rule are rolled back if
+        their recorded metrics fail today's rule (negative in-sample Sharpe)."""
+        cid, _, m = self.champion()
+        parent = self.s.one("SELECT parent FROM strategies WHERE id=?", (cid,))
+        if parent is None or not m or m.get("is_sharpe", 1) > 0:
+            return
+        prow = self.s.one("SELECT params FROM strategies WHERE id=?", (parent,))
+        self.s.exec("UPDATE strategies SET status='rolled_back' WHERE id=?", (cid,))
+        nid = self._insert(TrendParams(**json.loads(prow)), "champion", {}, cid,
+                           "rollback: promoted under old rule with negative in-sample Sharpe")
+        self.s.decision("strategy_rollback", STRATEGY, "rolled_back", {"from": cid, "to": nid, "reason": "revalidation"})
 
     def _insert(self, p: TrendParams, status: str, metrics: dict, parent, note: str) -> int:
         v = (self.s.one("SELECT MAX(version) FROM strategies WHERE name=?", (STRATEGY,)) or 0) + 1
@@ -100,8 +125,7 @@ class StrategyRegistry:
             return {"action": "none", "reason": "no valid variants"}
         best_s, best = scored[0]                 # picked on in-sample only
         m = {k: v for k, v in best_s.items() if k != "per_symbol"}
-        better = (best_s["oos_sharpe"] > base["oos_sharpe"] + 0.1 and best_s["oos_max_dd"] <= base["oos_max_dd"] * 1.1
-                  and best_s["oos_trades"] >= 5)
+        better = promotion_ok(best_s, base)
         if better:
             self.s.exec("UPDATE strategies SET status='retired' WHERE id=?", (cid,))
             nid = self._insert(best, "champion", m, cid, "promoted: better out-of-sample Sharpe")

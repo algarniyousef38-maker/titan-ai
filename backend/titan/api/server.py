@@ -96,7 +96,7 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
         return {
             "crypto": {"source": rt.binance.host_used, "last_error": rt.binance.last_error, "quotes": q,
                        "forecasts": rt.forecasts, "bars_quality": {k: {"ok": v[0], "issue": v[1]} for k, v in rt.bars_ok.items()}},
-            "us": {"source": "stooq (delayed EOD)", "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat()}
+            "us": {"source": type(rt.stooq).__name__ + " (delayed EOD)", "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat()}
                                                             for s, b in rt.us_bars.items()}, "last_error": rt.stooq.last_error},
             "brokers": {
                 "paper": f"connected ({rt.execution_venue})",

@@ -1,7 +1,7 @@
 # TITAN AI / TITAN CAPITAL AI
 
 **Quick start (Windows):** `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1` then
-`scripts\start.ps1` → http://127.0.0.1:8765 (owner token is printed in the window).
+`scripts\start.ps1` → http://127.0.0.1:8766 (owner token is printed in the window).
 Phone access: `scripts/phone-access.md`. Company design: `docs/COMPANY.md`.
 
 Multi-market research and risk-controlled trading system (Saudi, US equities

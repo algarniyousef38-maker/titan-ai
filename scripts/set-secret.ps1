@@ -6,7 +6,7 @@
 #   scripts\set-secret.ps1 telegram_chat_id
 param([Parameter(Mandatory=$true)]
       [ValidateSet("binance_testnet_key","binance_testnet_secret","telegram_bot_token","telegram_chat_id",
-                   "sahmk_api_key","fred_api_key")] [string]$Name)
+                   "sahmk_api_key","fred_api_key","alpha_vantage_key")] [string]$Name)
 $ErrorActionPreference = "Stop"
 $py = Join-Path $PSScriptRoot "..\backend\.venv\Scripts\python.exe"
 if (-not (Test-Path $py)) { throw "Run scripts\setup.ps1 first." }

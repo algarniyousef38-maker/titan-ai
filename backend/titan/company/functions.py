@@ -123,7 +123,8 @@ def build_handlers(rt) -> dict:
             except Exception as e:  # noqa: BLE001
                 errs.append(f"{s}: {e}")
         if not rows:
-            return blocked("us.monitor", "Stooq unreachable: " + "; ".join(errs)[:200])
+            return blocked("us.monitor", "no US data source: " + "; ".join(errs)[:160]
+                           + " (add a free Alpha Vantage key: scripts\\set-secret.ps1 alpha_vantage_key)")
         return ok("us.monitor", {"rows": rows, "errors": errs},
                   "delayed EOD: " + ", ".join(f"{r['symbol']} {r['chg_1d']:+.2%}" for r in rows))
 

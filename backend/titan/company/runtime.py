@@ -68,6 +68,10 @@ class CompanyRuntime:
         self.interval_s = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}[interval]
         self.bars_per_year = int(365 * 24 * 3600 / self.interval_s)
         self.binance = binance or BinancePublic()
+        self._secrets = secret_store
+        if stooq is None and self.secrets_has("alpha_vantage_key"):
+            from titan.market.feeds import AlphaVantageDaily
+            stooq = AlphaVantageDaily(secret_store.get("alpha_vantage_key"))
         self.stooq = stooq or StooqDaily()
         self.sec_ua = os.environ.get("TITAN_SEC_UA")
         self.edgar = EdgarFacts(self.sec_ua)
@@ -98,7 +102,7 @@ class CompanyRuntime:
         self.state = RiskState()
         self.risk = RiskEngine(self.config, self.state, cal)
         book = self.store.one("SELECT cash, positions FROM paper_book WHERE account_id=?", (ACCOUNT,))
-        cash = Decimal(book["cash"]) if book else (PAPER_ALLOCATION_SAR / USDT_SAR).quantize(Decimal("0.01"))
+        cash = Decimal(book["cash"]) if book else PAPER_ALLOCATION_SAR / USDT_SAR
         bargs = (ACCOUNT, "USDT", cash, self._quote_for_order, lambda: datetime.now(timezone.utc))
         bkw = {"slippage_bps": Decimal("5"), "fee_bps": Decimal("10")}
         self.execution_venue = "local simulator"

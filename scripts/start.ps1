@@ -1,5 +1,5 @@
 # Start TITAN CAPITAL AI (paper mode) and open the command center.
-param([int]$Port = 8765, [int]$Every = 60)
+param([int]$Port = 8766, [int]$Every = 60)
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..\backend")
 if (-not (Test-Path .venv)) { & (Join-Path $PSScriptRoot "setup.ps1") }
