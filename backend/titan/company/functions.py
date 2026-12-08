@@ -6,7 +6,6 @@ status="blocked" with the reason. They never invent output.
 from __future__ import annotations
 
 import hashlib
-import inspect
 import json
 import socket
 from datetime import datetime, timezone
@@ -22,11 +21,18 @@ def _f(bars):
             [float(b.close) for b in bars])
 
 
+def caps_values() -> dict:
+    return {"planning_capital_sar": str(caps.PLANNING_CAPITAL_SAR), "options_max_sar": str(caps.IBKR_OPTIONS_MAX_SAR),
+            "withdrawals": caps.WITHDRAWALS_ALLOWED, "transfers": caps.AUTO_TRANSFERS_ALLOWED,
+            "live_default": caps.LIVE_TRADING_DEFAULT, "usd_sar_peg": str(caps.USD_SAR_PEG),
+            "ceilings": {k: str(v) for k, v in caps.CEILINGS.items()}, "max_futures_leverage": str(caps.MAX_FUTURES_LEVERAGE),
+            "max_age_s": dict(caps.MAX_AGE_S)}
+
+
 def caps_fingerprint() -> str:
-    """Hash of the hard-cap source. Security compares it to the value pinned
-    at first start; any change engages the kill switch."""
-    src = inspect.getsource(caps)
-    return hashlib.sha256(src.encode()).hexdigest()[:16]
+    """Hash of the hard-cap VALUES (not the source text, so comments/docstrings
+    don't trip it). Any value change vs the pin engages the kill switch."""
+    return "v2:" + hashlib.sha256(json.dumps(caps_values(), sort_keys=True).encode()).hexdigest()[:16]
 
 
 def build_handlers(rt) -> dict:
@@ -184,6 +190,13 @@ def build_handlers(rt) -> dict:
             findings.append("a hard safety flag is not False")
         fp = caps_fingerprint()
         pinned = rt.store.get("caps_fingerprint")
+        if pinned is not None and not str(pinned).startswith("v2:"):
+            # legacy source-text pin (v0.2.0): cannot be compared with a value pin. Re-pin to the
+            # values in force now and log it; an already engaged kill switch still needs the owner.
+            rt.store.decision("caps_pin_migrated", "security", "re-pinned", {"old": pinned, "new": fp,
+                                                                              "values": caps_values()})
+            rt.store.put("caps_fingerprint", fp)
+            pinned = fp
         if pinned is None:
             rt.store.put("caps_fingerprint", fp)
         elif pinned != fp:

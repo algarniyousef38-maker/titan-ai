@@ -239,7 +239,7 @@ def test_weak_champion_is_rolled_back_on_start(tmp_path):
     reg = StrategyRegistry(s)
     cid, p, _ = reg.champion()
     s.exec("UPDATE strategies SET status='retired' WHERE id=?", (cid,))
-    reg._insert(Q.TrendParams(fast=10, slow=40), "champion", {"is_sharpe": -3.46, "oos_sharpe": 1.28}, cid, "old rule")
+    reg._insert(Q.TrendParams(fast=10, slow=40), "champion", {"is_sharpe": -3.46, "oos_sharpe": 1.28}, cid, "promoted: old rule")
     reg2 = StrategyRegistry(s)
     _, restored, _ = reg2.champion()
     assert restored == p
@@ -254,3 +254,29 @@ def test_statistics_lens_rejects_negative_in_sample():
     p = {"oos": {"trades": 14, "profit_factor": 1.4, "max_drawdown": 0.02}, "ins": {"sharpe": -6.58}}
     v = review.review_lens("statistics", p)
     assert not v["approve"] and "in-sample" in v["notes"][0]
+
+
+def test_no_rollback_loop_on_restart(tmp_path):
+    from titan.store.db import Store
+    s = Store(tmp_path / "x.db")
+    reg = StrategyRegistry(s)
+    cid, p, _ = reg.champion()
+    s.exec("UPDATE strategies SET status='retired' WHERE id=?", (cid,))
+    reg._insert(Q.TrendParams(fast=10, slow=40), "champion", {"is_sharpe": -3.0}, cid, "promoted: x")
+    StrategyRegistry(s)                                 # rolls back once
+    cid2, _, _ = StrategyRegistry(s).champion()
+    s.exec("UPDATE strategies SET metrics=? WHERE id=?", ('{"is_sharpe": -8.0}', cid2))
+    for _ in range(3):
+        StrategyRegistry(s)
+    assert StrategyRegistry(s).champion()[0] == cid2      # stable across restarts
+
+
+def test_caps_pin_ignores_docstrings_and_migrates_legacy(rt):
+    from titan.company.functions import caps_fingerprint
+    rt.store.put("caps_fingerprint", "abcdef0123456789")    # legacy source-hash pin
+    r = rt.workforce.run("security.audit", use_cache=False)
+    assert r.data["findings"] == [] and not rt.state.kill_switch
+    assert rt.store.get("caps_fingerprint") == caps_fingerprint()
+    rt.store.put("caps_fingerprint", "v2:0000000000000000")  # a real value change
+    r = rt.workforce.run("security.audit", use_cache=False)
+    assert r.data["findings"] and rt.state.kill_switch

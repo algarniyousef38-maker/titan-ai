@@ -56,9 +56,13 @@ class StrategyRegistry:
         """Champions promoted under an older, weaker rule are rolled back if
         their recorded metrics fail today's rule (negative in-sample Sharpe)."""
         cid, _, m = self.champion()
-        parent = self.s.one("SELECT parent FROM strategies WHERE id=?", (cid,))
-        if parent is None or not m or m.get("is_sharpe", 1) > 0:
+        row = self.s.one("SELECT parent, note FROM strategies WHERE id=?", (cid,))
+        # only versions that were PROMOTED are revalidated; a rollback result is a
+        # baseline and is never rolled back again (prevents a loop per restart)
+        if row is None or row["parent"] is None or not (row["note"] or "").startswith("promoted") \
+                or not m or m.get("is_sharpe", 1) > 0:
             return
+        parent = row["parent"]
         prow = self.s.one("SELECT params FROM strategies WHERE id=?", (parent,))
         self.s.exec("UPDATE strategies SET status='rolled_back' WHERE id=?", (cid,))
         nid = self._insert(TrendParams(**json.loads(prow)), "champion", {}, cid,
