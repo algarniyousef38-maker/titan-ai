@@ -255,6 +255,12 @@ function render(){header();const a=$("#app");if(!D.ov){return}
    <td class="mono sub">${ho.sharpe!=null?`Sharpe ${ho.sharpe.toFixed(2)} · ret ${pct(ho.total)} · DD ${pct(-ho.max_dd)} · n=${ho.n} · t=${(ho.t_stat||0).toFixed(2)}/${(ho.t_needed_after_trials||0).toFixed(2)}`:"—"}</td>
    <td class="mono sub">${bh.sharpe!=null?`Sharpe ${bh.sharpe.toFixed(2)} · ${pct(bh.total)}`:"—"}</td>
    <td class="mono sub">${e?.stress?.fees_x2!=null?`${e.stress.fees_x2.toFixed(2)} / ${e.stress.delay_1_bar.toFixed(2)}`:"—"}</td><td>${e?.trials??"—"}</td></tr>`}).join("")}</table></div>
+  <div class="card" style="margin-top:12px"><h3>${L==="ar"?"مصفوفة الأسواق":"Market evidence matrix"}</h3><table>
+  <tr><th>${L==="ar"?"السوق":"Market"}</th><th>data</th><th>execution</th><th>costs</th><th>${t("hyp")}</th></tr>
+  ${(R.markets||[]).map(m=>`<tr><td><b>${esc(L==="ar"?m.ar:m.en)}</b></td><td class="sub ${m.data.startsWith("available")?"pos":"warn"}">${esc(m.data)}</td><td class="sub">${esc(m.execution)}</td><td class="sub">${esc(m.costs)}</td><td class="sub mono">${esc(m.hypotheses.join(", ")||"—")}</td></tr>`).join("")}</table></div>
+  <div class="card" style="margin-top:12px"><h3>${L==="ar"?"ترتيب المرشحين حسب الدليل":"Candidates ranked by evidence"}</h3><table>
+  <tr><th>#</th><th>${t("hyp")}</th><th>${t("verdict")}</th><th>CI95 low (ann.)</th><th>Sharpe</th><th>t / needed</th><th>B&H</th></tr>
+  ${(R.ranking||[]).map((r,i)=>`<tr><td>${i+1}</td><td class="mono">${esc(r.hypothesis)}</td><td>${esc(r.verdict)}</td><td class="mono">${r.ci_low==null?"—":pct(r.ci_low)}</td><td class="mono">${r.sharpe==null?"—":r.sharpe.toFixed(2)}</td><td class="mono">${r.t==null?"—":r.t.toFixed(2)+" / "+r.t_needed.toFixed(2)}</td><td class="mono">${r.bh_sharpe==null?"—":r.bh_sharpe.toFixed(2)}</td></tr>`).join("")}</table></div>
   <div class="card" style="margin-top:12px"><h3>Datasets</h3><table>${R.datasets.map(d=>`<tr><td class="mono">${d.hash}</td><td>${esc(d.source)}</td><td>${d.interval} · ${d.bars} bars · gaps ${d.gaps}</td><td>${ftime(d.start)} → ${ftime(d.end)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>`}
  if(TAB==="resources"&&D.res){const x=D.res;
   h+=`<div class="grid g4"><div class="card"><h3>Workers</h3><div class="big">${x.workers.active}/${x.workers.max}</div></div>

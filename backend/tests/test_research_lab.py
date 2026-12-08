@@ -63,4 +63,5 @@ def test_ledger_append_only_and_runtime_function(tmp_path):
     c = TestClient(create_app(rt, start_loop=False))
     j = c.get("/api/research", headers={"X-Titan-Token": rt.owner_token}).json()
     assert len(j["catalog"]) == len(lab.CATALOG) and j["experiments"] and j["datasets"]
+    assert len(j["markets"]) == 6 and j["ranking"] and j["ranking"][0]["hypothesis"]
     rt.workforce.shutdown()

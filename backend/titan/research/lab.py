@@ -88,6 +88,51 @@ CATALOG: tuple[Hypothesis, ...] = (
 
 HYP = {h.key: h for h in CATALOG}
 
+# --------------------------------------------------------------- market evidence matrix
+# Facts only. "available" means data the system can actually fetch today without
+# paid services or owner credentials. Fees are the modelled assumptions, not quotes.
+MARKETS: tuple[dict, ...] = (
+    {"key": "crypto_spot", "ar": "العملات الرقمية (فوري)", "en": "Crypto spot",
+     "data": "available: Binance public klines/book ticker (no key)", "entitlement": "public market data",
+     "execution": "paper simulator; Binance Spot testnet when owner adds testnet keys",
+     "costs": "modelled 10 bps fee + 5 bps slippage per side", "hypotheses": ["ts_trend", "ts_trend_volregime",
+                                                                         "xs_momentum", "pairs_btc_eth"]},
+    {"key": "crypto_futures", "ar": "العقود الآجلة للعملات", "en": "Crypto USD-M futures",
+     "data": "public data exists (Binance fapi) — not wired yet", "entitlement": "public market data",
+     "execution": "not permitted: leverage needs an explicit owner configuration (cap 3x)",
+     "costs": "not modelled (funding not yet included)", "hypotheses": []},
+    {"key": "us_equities", "ar": "الأسهم الأمريكية", "en": "US equities",
+     "data": "unavailable: Stooq now bot-checks; Alpha Vantage needs a free key", "entitlement": "none yet",
+     "execution": "IBKR paper not connected (needs IB Gateway login)", "costs": "not modelled", "hypotheses": []},
+    {"key": "us_options", "ar": "الأوبشن الأمريكي", "en": "US options",
+     "data": "unavailable: no options chain/IV source", "entitlement": "none",
+     "execution": "IBKR only; 100 SAR premium cap, long + limit", "costs": "~0.65 USD/contract (to verify)",
+     "hypotheses": []},
+    {"key": "saudi_equities", "ar": "الأسهم السعودية", "en": "Saudi equities",
+     "data": "unavailable: needs licensed provider (e.g. SAHMK)", "entitlement": "none",
+     "execution": "disabled: no verified authorized broker API", "costs": "not modelled", "hypotheses": []},
+    {"key": "fx", "ar": "العملات الأجنبية", "en": "FX",
+     "data": "unavailable: no provider selected", "entitlement": "none",
+     "execution": "no broker selected", "costs": "not modelled", "hypotheses": []},
+)
+
+
+def rank_candidates(latest: dict) -> list[dict]:
+    """Rank by reproducible net-of-cost evidence and uncertainty: the lower bound
+    of the bootstrap CI first, then holdout Sharpe. Unsupported ones are listed
+    but flagged; nothing here is routed to execution."""
+    rows = []
+    for k, e in latest.items():
+        ho = e.get("holdout") or {}
+        ci = ho.get("ci95_ann_mean") or [None, None]
+        rows.append({"hypothesis": k, "verdict": e.get("verdict"), "ci_low": ci[0], "sharpe": ho.get("sharpe"),
+                     "t": ho.get("t_stat"), "t_needed": ho.get("t_needed_after_trials"), "n": ho.get("n"),
+                     "bh_sharpe": ((e.get("baselines") or {}).get("buy_hold") or {}).get("sharpe")})
+    key = lambda r: (r["verdict"] == "supported", r["ci_low"] if r["ci_low"] is not None else -1e9,
+                     r["sharpe"] if r["sharpe"] is not None else -1e9)
+    return sorted(rows, key=key, reverse=True)
+
+
 # --------------------------------------------------------------- metrics
 
 

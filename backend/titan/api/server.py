@@ -220,7 +220,9 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
                              "available": "crypto_daily" in h.needs} for h in lab.CATALOG],
                 "datasets": rt.store.q("SELECT hash, created, source, symbols, interval, start, end, bars, gaps, provenance "
                                        "FROM lab_dataset ORDER BY created DESC LIMIT 10"),
-                "experiments": exps}
+                "experiments": exps,
+                "markets": list(lab.MARKETS),
+                "ranking": lab.rank_candidates({e["hypothesis"]: e for e in reversed(exps)})}
 
     @app.post("/api/research/run", dependencies=[Depends(auth)])
     def research_run():
