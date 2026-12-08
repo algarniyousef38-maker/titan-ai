@@ -7,6 +7,7 @@ trigger that refuses UPDATE/DELETE.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 import threading
@@ -76,6 +77,18 @@ class Store:
     def exec(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
         with self._lock:
             return self._c.execute(sql, args)
+
+    @contextlib.contextmanager
+    def immediate(self):
+        """Serialized read-check-write across threads AND processes (SQLite BEGIN IMMEDIATE)."""
+        with self._lock:
+            self._c.execute("BEGIN IMMEDIATE")
+            try:
+                yield self
+            except BaseException:
+                self._c.execute("ROLLBACK")
+                raise
+            self._c.execute("COMMIT")
 
     def many(self, sql: str, rows) -> None:
         with self._lock:

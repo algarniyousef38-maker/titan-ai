@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS lab_dataset (
 CREATE TABLE IF NOT EXISTS lab_experiment (
   id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT, hypothesis TEXT, dataset_hash TEXT, code_hash TEXT,
   seed INTEGER, grid TEXT, chosen TEXT, folds TEXT, holdout TEXT, baselines TEXT, stress TEXT,
-  trials INTEGER, verdict TEXT, notes TEXT);
+  trials INTEGER, verdict TEXT, notes TEXT, batch TEXT);
 CREATE TRIGGER IF NOT EXISTS lab_exp_no_u BEFORE UPDATE ON lab_experiment BEGIN SELECT RAISE(ABORT,'append-only'); END;
 CREATE TRIGGER IF NOT EXISTS lab_exp_no_d BEFORE DELETE ON lab_experiment BEGIN SELECT RAISE(ABORT,'append-only'); END;
 CREATE TABLE IF NOT EXISTS lab_holdout_access (
@@ -34,6 +34,11 @@ CREATE TABLE IF NOT EXISTS lab_holdout_access (
   hypothesis TEXT, batch TEXT, mode TEXT, experiment_id INTEGER, dataset_hash TEXT);
 CREATE TRIGGER IF NOT EXISTS lab_ho_no_u BEFORE UPDATE ON lab_holdout_access BEGIN SELECT RAISE(ABORT,'append-only'); END;
 CREATE TRIGGER IF NOT EXISTS lab_ho_no_d BEFORE DELETE ON lab_holdout_access BEGIN SELECT RAISE(ABORT,'append-only'); END;
+CREATE TABLE IF NOT EXISTS lab_batch (
+  batch TEXT PRIMARY KEY, created TEXT, dataset_hash TEXT, hypotheses TEXT, catalog_version TEXT);
+CREATE TRIGGER IF NOT EXISTS lab_batch_no_u BEFORE UPDATE ON lab_batch BEGIN SELECT RAISE(ABORT,'append-only'); END;
+CREATE TRIGGER IF NOT EXISTS lab_batch_no_d BEFORE DELETE ON lab_batch BEGIN SELECT RAISE(ABORT,'append-only'); END;
+CREATE TABLE IF NOT EXISTS lab_batch_done (batch TEXT PRIMARY KEY, completed TEXT);
 """
 
 # --------------------------------------------------------------- catalog
@@ -168,7 +173,7 @@ def bootstrap_ci(rets: list[float], seed: int, n_boot: int = 500, block: int = 1
     for _ in range(n_boot):
         s = []
         while len(s) < n:
-            i = rng.randrange(0, n - block)
+            i = rng.randrange(0, n - block + 1)
             s.extend(rets[i:i + block])
         out.append(sum(s[:n]) / n * periods)
     out.sort()
@@ -289,7 +294,7 @@ def dataset_from_bars(bars_by_symbol: dict, interval: str, source: str) -> dict:
     closes = {s: [float(m[t]) for t in stamps] for s, m in maps.items()}
     step = (stamps[1] - stamps[0]).total_seconds() if len(stamps) > 1 else 0
     gaps = sum(1 for x, y in zip(stamps, stamps[1:]) if (y - x).total_seconds() != step)
-    payload = {"t": [t.isoformat() for t in stamps], "c": closes}
+    payload = {"t": [t.astimezone(timezone.utc).isoformat() for t in stamps], "c": closes}
     h = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
     return {"hash": h, "source": source, "interval": interval, "symbols": sorted(closes), "bars": len(stamps),
             "t": payload["t"],
@@ -423,15 +428,15 @@ def save_dataset(store, ds: dict) -> None:
                 json.dumps(ds["closes"])))
 
 
-def record(store, ds: dict, res: ExperimentResult, seed: int) -> int:
+def record(store, ds: dict, res: ExperimentResult, seed: int, batch: str | None = None) -> int:
     def clean(x):
         return json.loads(json.dumps(x, default=str).replace("NaN", "null"))
     cur = store.exec("INSERT INTO lab_experiment(created,hypothesis,dataset_hash,code_hash,seed,grid,chosen,folds,holdout,"
-                     "baselines,stress,trials,verdict,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     "baselines,stress,trials,verdict,notes,batch) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                      (datetime.now(timezone.utc).isoformat(timespec="seconds"), res.hypothesis, ds.get("hash"), code_hash(),
                       seed, json.dumps(list(HYP[res.hypothesis].grid)), json.dumps(res.chosen),
                       json.dumps(clean(res.folds)), json.dumps(clean(res.holdout)), json.dumps(clean(res.baselines)),
-                      json.dumps(clean(res.stress)), res.trials, res.verdict, res.notes))
+                      json.dumps(clean(res.stress)), res.trials, res.verdict, res.notes, batch))
     return cur.lastrowid
 
 
@@ -444,9 +449,31 @@ def prior_trials(store, hkey: str | None = None) -> int:
 
 
 # --------------------------------------------------------------- holdout-access ledger
+#
+# Rules (review #11 / PR #12):
+# - Exposure is global: any period any experiment has evaluated (any symbols, any interval) is embargoed.
+# - A batch is an immutable manifest (dataset + hypotheses + catalog version) written BEFORE any holdout
+#   access. Only hypotheses in that manifest share its holdout; each at most once.
+# - Plan + reservation happen in one BEGIN IMMEDIATE transaction, before evaluation, so concurrent
+#   processes cannot both get a confirmatory holdout and a crash cannot erase exposure.
+
+CATALOG_VERSION = "v1"
+
+
+def ensure_schema(store) -> None:
+    store._c.executescript(LAB_SCHEMA)
+    cols = {r["name"] for r in store.q("PRAGMA table_info(lab_experiment)")}
+    if "batch" not in cols:                       # databases created before batch manifests
+        store.exec("ALTER TABLE lab_experiment ADD COLUMN batch TEXT")
+
 
 def _family(ds: dict) -> tuple[str, str]:
     return json.dumps(sorted(ds["symbols"])), ds["interval"]
+
+
+def _ts(x: str) -> datetime:
+    d = datetime.fromisoformat(x)
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
 
 
 def backfill_legacy_access(store) -> int:
@@ -456,35 +483,69 @@ def backfill_legacy_access(store) -> int:
     for row in store.q("SELECT DISTINCT e.dataset_hash h, d.symbols, d.interval, d.start, d.end FROM lab_experiment e "
                        "JOIN lab_dataset d ON d.hash=e.dataset_hash WHERE e.verdict IN ('supported','not_supported') "
                        "AND NOT EXISTS (SELECT 1 FROM lab_holdout_access a WHERE a.dataset_hash=e.dataset_hash)"):
-        b = "legacy:" + row["h"]
-        if store.one("SELECT COUNT(*) FROM lab_holdout_access WHERE batch=?", (b,)):
-            continue
         store.exec("INSERT INTO lab_holdout_access(created,symbols,interval,seen_start,seen_end,hypothesis,batch,mode,"
                    "experiment_id,dataset_hash) VALUES(?,?,?,?,?,?,?,?,?,?)",
                    (_now(), json.dumps(sorted(json.loads(row["symbols"]))), row["interval"], row["start"], row["end"],
-                    "*", b, "legacy", None, row["h"]))
+                    "*", "legacy:" + row["h"], "legacy", None, row["h"]))
         n += 1
     return n
 
 
-def holdout_plan(store, ds: dict, batch: str, holdout_frac: float = 0.2, min_fresh: int = 60,
-                 warm: int = 120, n_folds: int = 4) -> dict:
-    """Decide where the holdout starts and whether it is confirmatory.
-    - nothing seen yet for this family: standard last-20% holdout, confirmatory;
-    - seen before: confirmatory only on bars strictly after everything already seen
-      (a genuinely later period, >= min_fresh bars); otherwise exploratory.
-    Accesses from the same batch (one pre-planned run of the frozen catalog) do not count."""
-    syms, iv = _family(ds)
-    seen = store.one("SELECT MAX(seen_end) FROM lab_holdout_access WHERE symbols=? AND interval=? AND batch<>?",
-                     (syms, iv, batch))
+def open_batch(store, ds: dict, hypotheses: list[str], batch: str) -> dict:
+    """Write the immutable manifest before any holdout access. Re-opening an existing batch id
+    returns its stored manifest (used to resume an interrupted batch)."""
+    with store.immediate():
+        row = store.one("SELECT batch, dataset_hash, hypotheses, catalog_version FROM lab_batch WHERE batch=?", (batch,))
+        if row:
+            return {**row, "hypotheses": json.loads(row["hypotheses"])}
+        store.exec("INSERT INTO lab_batch(batch,created,dataset_hash,hypotheses,catalog_version) VALUES(?,?,?,?,?)",
+                   (batch, _now(), ds["hash"], json.dumps(sorted(hypotheses)), CATALOG_VERSION))
+    return {"batch": batch, "dataset_hash": ds["hash"], "hypotheses": sorted(hypotheses),
+            "catalog_version": CATALOG_VERSION}
+
+
+def close_batch(store, batch: str) -> None:
+    store.exec("INSERT OR IGNORE INTO lab_batch_done(batch,completed) VALUES(?,?)", (batch, _now()))
+
+
+def batch_state(store, ds: dict) -> dict:
+    """Latest batch for this dataset/catalog: completed, incomplete (resume) or none."""
+    row = store.one("SELECT batch, hypotheses FROM lab_batch WHERE dataset_hash=? AND catalog_version=? "
+                    "ORDER BY created DESC, rowid DESC LIMIT 1", (ds["hash"], CATALOG_VERSION))
+    if not row:
+        return {"state": "none"}
+    done = store.one("SELECT COUNT(*) FROM lab_batch_done WHERE batch=?", (row["batch"],))
+    reserved = {r["hypothesis"] for r in store.q("SELECT hypothesis FROM lab_holdout_access WHERE batch=?", (row["batch"],))}
+    recorded = {r["hypothesis"] for r in store.q("SELECT hypothesis FROM lab_experiment WHERE batch=?", (row["batch"],))}
+    return {"state": "completed" if done else "incomplete", "batch": row["batch"],
+            "hypotheses": json.loads(row["hypotheses"]), "reserved": reserved, "recorded": recorded}
+
+
+def holdout_plan(store, ds: dict, batch: str, hkey: str | None = None, holdout_frac: float = 0.2,
+                 min_fresh: int = 60, warm: int = 120, n_folds: int = 4) -> dict:
+    """Where the holdout starts and whether it may be confirmatory (read-only)."""
     n = ds["bars"]
     std = int(n * (1 - holdout_frac))
+    man = store.one("SELECT dataset_hash, hypotheses FROM lab_batch WHERE batch=?", (batch,))
+    in_manifest = bool(man) and man["dataset_hash"] == ds["hash"] and (hkey is None or hkey in json.loads(man["hypotheses"]))
+    if hkey is not None and store.one("SELECT COUNT(*) FROM lab_holdout_access WHERE batch=? AND hypothesis=?", (batch, hkey)):
+        return {"hold_lo": std, "mode": "exploratory", "seen_until": None,
+                "reason": "hypothesis already evaluated (or interrupted) in this batch"}
+    if hkey is not None and not in_manifest:
+        exempt = None      # unplanned hypothesis / dataset: no batch exemption at all
+    else:
+        exempt = batch
+    rows = store.q("SELECT seen_end FROM lab_holdout_access WHERE batch<>? OR ? IS NULL", (exempt or "", exempt))
+    seen_dt = max((_ts(r["seen_end"]) for r in rows if r["seen_end"]), default=None)
+    seen = seen_dt.isoformat() if seen_dt else None
+    if hkey is not None and not in_manifest and not seen:
+        return {"hold_lo": std, "mode": "exploratory", "seen_until": None, "reason": "hypothesis not in batch manifest"}
     if not seen:
         return {"hold_lo": std, "mode": "confirmatory", "seen_until": None, "reason": "first look at this period"}
     ts = ds.get("t")
     if ts:
-        idx = next((i for i, t in enumerate(ts) if t > seen), n)
-        if n - idx >= min_fresh and idx - warm >= n_folds * 30:
+        idx = next((i for i, t in enumerate(ts) if _ts(t) > seen_dt), n)
+        if n - idx >= min_fresh and idx - warm >= n_folds * 30 and (hkey is None or in_manifest):
             return {"hold_lo": idx, "mode": "confirmatory", "seen_until": seen,
                     "reason": f"fresh unseen period after {seen} ({n - idx} bars)"}
     return {"hold_lo": std, "mode": "exploratory", "seen_until": seen,
@@ -499,22 +560,22 @@ def batch_family_trials(store) -> int:
 
 def run_and_record(store, ds: dict, hkey: str, seed: int, batch: str,
                    family_trials: int | None = None) -> ExperimentResult:
-    """The only supported entry point for persisted research: ledger-gated holdout,
-    family-wide trial count, append-only records."""
+    """The only supported entry point for persisted research. Callers open the batch
+    manifest first (open_batch); a hypothesis outside it is exploratory."""
     backfill_legacy_access(store)
-    plan = holdout_plan(store, ds, batch)
+    with store.immediate():
+        plan = holdout_plan(store, ds, batch, hkey)
+        if hkey in GENERATORS:          # reserve exposure before evaluating
+            ts = ds.get("t") or []
+            start = ts[plan["hold_lo"]] if plan["hold_lo"] < len(ts) else ds["start"]
+            syms, iv = _family(ds)
+            store.exec("INSERT INTO lab_holdout_access(created,symbols,interval,seen_start,seen_end,hypothesis,batch,mode,"
+                       "experiment_id,dataset_hash) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                       (_now(), syms, iv, start, ds["end"], hkey, batch, plan["mode"], None, ds["hash"]))
     base = (family_trials - len(HYP[hkey].grid)) if family_trials is not None else prior_trials(store)
-    res = run_experiment(hkey, ds, seed=seed, prior_trials=max(0, base), hold_lo=plan["hold_lo"],
-                         mode=plan["mode"])
+    res = run_experiment(hkey, ds, seed=seed, prior_trials=max(0, base), hold_lo=plan["hold_lo"], mode=plan["mode"])
     res.notes = (res.notes + "; " if res.notes else "") + plan["reason"]
-    eid = record(store, ds, res, seed)
-    if res.verdict not in ("unavailable", "insufficient_data"):
-        ts = ds.get("t") or []
-        start = ts[plan["hold_lo"]] if plan["hold_lo"] < len(ts) else ds["start"]
-        syms, iv = _family(ds)
-        store.exec("INSERT INTO lab_holdout_access(created,symbols,interval,seen_start,seen_end,hypothesis,batch,mode,"
-                   "experiment_id,dataset_hash) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                   (_now(), syms, iv, start, ds["end"], hkey, batch, plan["mode"], eid, ds["hash"]))
+    record(store, ds, res, seed, batch)
     return res
 
 

@@ -91,24 +91,32 @@ def _force_pass(monkeypatch):
     monkeypatch.setattr(lab, "run_experiment", fake)
 
 
+def _open(s, ds, batch, hyps=("ts_trend", "ts_trend_volregime", "xs_momentum", "pairs_btc_eth")):
+    lab.save_dataset(s, ds)
+    lab.open_batch(s, ds, list(hyps), batch)
+
+
 def test_repeat_runs_cannot_issue_fresh_supported(tmp_path, monkeypatch):
     _force_pass(monkeypatch)
     s, ds = _store(tmp_path), _ds()
-    lab.save_dataset(s, ds)
+    _open(s, ds, "b1")
     first = lab.run_and_record(s, ds, "ts_trend", seed=1, batch="b1")
     assert first.verdict == "supported" and first.holdout["mode"] == "confirmatory"
-    # same batch (pre-planned catalog run) may evaluate other hypotheses on the same holdout
+    # same planned batch may evaluate the other manifest hypotheses on the same holdout
     assert lab.run_and_record(s, ds, "xs_momentum", seed=1, batch="b1").verdict == "supported"
     # a later batch with a changed seed is exploratory on the same period
+    _open(s, ds, "b2")
     again = lab.run_and_record(s, ds, "ts_trend", seed=99, batch="b2")
     assert again.verdict == "exploratory" and again.holdout["mode"] == "exploratory"
-    # a different (revised) hypothesis in a later batch is also blocked
-    assert lab.run_and_record(s, ds, "ts_trend_volregime", seed=3, batch="b3").verdict == "exploratory"
+    assert lab.run_and_record(s, ds, "ts_trend_volregime", seed=3, batch="b2").verdict == "exploratory"
     # process restart: new Store object on the same file keeps the ledger
     s2 = Store(tmp_path / "lab.db")
+    _open(s2, ds, "b4")
     assert lab.run_and_record(s2, ds, "ts_trend", seed=5, batch="b4").verdict == "exploratory"
     with pytest.raises(Exception):
         s2.exec("DELETE FROM lab_holdout_access")
+    with pytest.raises(Exception):
+        s2.exec("UPDATE lab_batch SET hypotheses='[]'")
 
 
 def test_later_unseen_period_can_confirm(tmp_path, monkeypatch):
@@ -118,12 +126,119 @@ def test_later_unseen_period_can_confirm(tmp_path, monkeypatch):
     bars = {x: fb.klines(x, "1d") for x in ("BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT")}
     old = lab.dataset_from_bars({k: v[:600] for k, v in bars.items()}, "1d", "fake")
     old_t_end = old["end"]
+    _open(s, old, "b1")
     lab.run_and_record(s, old, "ts_trend", seed=1, batch="b1")
     new = lab.dataset_from_bars(bars, "1d", "fake")   # same series plus 100 later, unseen bars
-    plan = lab.holdout_plan(s, new, batch="b2")
+    _open(s, new, "b2")
+    plan = lab.holdout_plan(s, new, batch="b2", hkey="ts_trend")
     assert plan["mode"] == "confirmatory" and new["t"][plan["hold_lo"]] > old_t_end
     r = lab.run_and_record(s, new, "ts_trend", seed=1, batch="b2")
     assert r.verdict == "supported" and r.holdout["holdout_bars"][0] == plan["hold_lo"]
+
+
+def test_same_batch_repeat_is_exploratory(tmp_path, monkeypatch):
+    _force_pass(monkeypatch)
+    s, ds = _store(tmp_path), _ds()
+    _open(s, ds, "b1")
+    assert lab.run_and_record(s, ds, "ts_trend", seed=1, batch="b1").verdict == "supported"
+    assert lab.run_and_record(s, ds, "ts_trend", seed=2, batch="b1").verdict == "exploratory"
+
+
+def test_unplanned_hypothesis_added_to_existing_batch_is_exploratory(tmp_path, monkeypatch):
+    _force_pass(monkeypatch)
+    s, ds = _store(tmp_path), _ds()
+    _open(s, ds, "b1", hyps=("ts_trend",))
+    assert lab.run_and_record(s, ds, "ts_trend", seed=1, batch="b1").verdict == "supported"
+    assert lab.run_and_record(s, ds, "xs_momentum", seed=1, batch="b1").verdict == "exploratory"
+    # re-opening the batch cannot widen its manifest
+    assert lab.open_batch(s, ds, ["ts_trend", "xs_momentum"], "b1")["hypotheses"] == ["ts_trend"]
+
+
+def test_no_manifest_is_exploratory(tmp_path, monkeypatch):
+    _force_pass(monkeypatch)
+    s, ds = _store(tmp_path), _ds()
+    lab.save_dataset(s, ds)
+    assert lab.run_and_record(s, ds, "ts_trend", seed=1, batch="adhoc").verdict == "exploratory"
+
+
+def test_changed_symbol_universe_cannot_reuse_holdout(tmp_path, monkeypatch):
+    _force_pass(monkeypatch)
+    s, ds = _store(tmp_path), _ds()
+    _open(s, ds, "b1")
+    lab.run_and_record(s, ds, "ts_trend", seed=1, batch="b1")
+    fb = daily(FakeBinance(), 700)
+    subset = lab.dataset_from_bars({k: fb.klines(k, "1d") for k in ("BTCUSDT", "ETHUSDT")}, "1d", "fake")
+    _open(s, subset, "b2")
+    assert lab.run_and_record(s, subset, "ts_trend", seed=2, batch="b2").verdict == "exploratory"
+
+
+def test_failed_evaluation_reserves_holdout(tmp_path, monkeypatch):
+    s, ds = _store(tmp_path), _ds()
+    _open(s, ds, "b1")
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("interrupted evaluation")
+    monkeypatch.setattr(lab, "run_experiment", fail)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        lab.run_and_record(s, ds, "ts_trend", seed=1, batch="b1")
+    _open(s, ds, "b2")
+    assert lab.holdout_plan(s, ds, batch="b2", hkey="ts_trend")["mode"] == "exploratory"
+    assert lab.holdout_plan(s, ds, batch="b1", hkey="ts_trend")["mode"] == "exploratory"
+
+
+def test_two_connections_cannot_both_get_confirmatory(tmp_path, monkeypatch):
+    """Race: two processes plan the same fresh holdout; the IMMEDIATE transaction serializes
+    plan + reservation, so only the first can be confirmatory."""
+    _force_pass(monkeypatch)
+    import threading
+    s0, ds = _store(tmp_path), _ds()
+    _open(s0, ds, "A", hyps=("ts_trend",))
+    _open(s0, ds, "B", hyps=("ts_trend",))
+    a, b = Store(tmp_path / "lab.db"), Store(tmp_path / "lab.db")
+    real_plan = lab.holdout_plan
+    gate = threading.Barrier(2, timeout=1)
+
+    def slow_plan(*args, **kw):
+        p = real_plan(*args, **kw)
+        try:
+            gate.wait()          # both would have planned "fresh" without serialization
+        except threading.BrokenBarrierError:
+            pass
+        return p
+    monkeypatch.setattr(lab, "holdout_plan", slow_plan)
+    out = {}
+    ts = [threading.Thread(target=lambda st, bt: out.__setitem__(bt, lab.run_and_record(st, ds, "ts_trend", 1, bt).verdict),
+                           args=(st, bt)) for st, bt in ((a, "A"), (b, "B"))]
+    [t.start() for t in ts]
+    [t.join(20) for t in ts]
+    assert sorted(out.values()) == ["exploratory", "supported"], out
+
+
+def test_interrupted_batch_resumes_without_duplicates(tmp_path):
+    from titan.company.runtime import CompanyRuntime
+    rt = CompanyRuntime(tmp_path, binance=daily(FakeBinance()), stooq=FakeStooq(), secret_store=DictSecrets(), seed=2)
+    real = lab.run_experiment
+    calls = {"n": 0}
+
+    def crash_on_second(*a, **k):          # dies after the 2nd hypothesis reserved its holdout
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("power cut")
+        return real(*a, **k)
+    lab.run_experiment = crash_on_second
+    try:
+        res = rt.workforce.run("research.run", use_cache=False, seed=5)
+    finally:
+        lab.run_experiment = real
+    assert res.status == "error"
+    rt.workforce.shutdown()
+    rt2 = CompanyRuntime(tmp_path, binance=daily(FakeBinance()), stooq=FakeStooq(), secret_store=DictSecrets(), seed=2)
+    res2 = rt2.workforce.run("research.run", use_cache=False, seed=6)
+    assert res2.status == "ok" and "skipped" not in res2.data
+    hyps = [r["hypothesis"] for r in rt2.store.q("SELECT hypothesis FROM lab_experiment")]
+    assert len(hyps) == len(set(hyps)) == len(lab.CATALOG)         # every hypothesis once, no duplicates
+    assert res2.data["verdicts"].get("ts_trend_volregime") == "exploratory"   # reserved before the crash
+    assert rt2.workforce.run("research.run", use_cache=False, seed=7).data.get("skipped")
 
 
 def test_legacy_experiments_are_backfilled_as_seen(tmp_path):

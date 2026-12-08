@@ -83,8 +83,8 @@ class CompanyRuntime:
         self.running = False
         self._lock = threading.RLock()
 
-        from titan.research.lab import LAB_SCHEMA
-        self.store._c.executescript(LAB_SCHEMA)
+        from titan.research.lab import ensure_schema
+        ensure_schema(self.store)
         self.research_symbols = list(WATCHLIST)
         t0 = time.perf_counter()
         n = seed_registry(self.store)

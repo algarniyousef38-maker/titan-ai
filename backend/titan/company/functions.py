@@ -257,17 +257,23 @@ def build_handlers(rt) -> dict:
         for sym in rt.research_symbols:
             bars[sym] = rt.binance.klines(sym, "1d", 1000)
         ds = lab.dataset_from_bars(bars, "1d", getattr(rt.binance, "host_used", None) or "binance-public")
-        if rt.store.one("SELECT COUNT(*) FROM lab_experiment WHERE dataset_hash=?", (ds["hash"],)):
-            # identical data already evaluated: re-running only inflates the trial count
+        st = lab.batch_state(rt.store, ds)
+        if st["state"] == "completed":
+            # identical data already fully evaluated: re-running only inflates the trial count
             return ok("research.run", {"dataset": ds["hash"], "bars": ds["bars"], "skipped": "dataset unchanged"},
-                      f"dataset {ds['hash']} unchanged since last run: skipped (no new trials)")
+                      f"dataset {ds['hash']} already evaluated in batch {st['batch']}: skipped (no new trials)")
         lab.save_dataset(rt.store, ds)
-        out = {}
-        batch = f"{ds['hash']}:{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}:{seed}"
+        if st["state"] == "incomplete":                 # resume the same frozen manifest
+            batch, todo = st["batch"], [h for h in st["hypotheses"] if h not in st["recorded"]]
+        else:
+            batch = f"{ds['hash']}:{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}:{seed}"
+            todo = [h.key for h in lab.CATALOG]
+            lab.open_batch(rt.store, ds, todo, batch)
         fam = lab.batch_family_trials(rt.store)
-        for h in lab.CATALOG:                  # the frozen catalog is evaluated as one pre-planned batch
-            res = lab.run_and_record(rt.store, ds, h.key, seed, batch, family_trials=fam)
-            out[h.key] = res.verdict
+        out = {}
+        for hk in todo:
+            out[hk] = lab.run_and_record(rt.store, ds, hk, seed, batch, family_trials=fam).verdict
+        lab.close_batch(rt.store, batch)
         return ok("research.run", {"dataset": ds["hash"], "bars": ds["bars"], "verdicts": out},
                   f"dataset {ds['hash']} ({ds['bars']} daily bars): " + ", ".join(f"{k}={v}" for k, v in out.items()))
 
