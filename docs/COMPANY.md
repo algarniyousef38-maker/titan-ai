@@ -39,6 +39,10 @@ anything. Live trading stays off; there is no endpoint or code path to turn it o
 - `supported` also needs a positive lower bound of the paired, block-bootstrapped (10-bar) CI of strategy minus
   buy-and-hold returns on the same bars, and a one-sided t above the Bonferroni threshold for the whole family.
 - Datasets are validated before any holdout access (gaps, non-positive/NaN closes, >60 % bar moves, stale runs); failures are recorded as `invalid_data` with no exposure.
+- Every experiment carries a unified scorecard (Sharpe, Sortino, annual volatility, max drawdown, turnover,
+  fold stability, parameter sensitivity, low/high-volatility regime split). Paper-stage eligibility requires
+  `supported` plus all pre-registered checks in `lab.ACCEPTANCE` (version `paper-v1`); thresholds change only
+  by a new version, never after seeing results.
 - Research results never route to execution; auto-promotion stays disabled.
 
 ## Operations

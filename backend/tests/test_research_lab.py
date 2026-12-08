@@ -278,3 +278,28 @@ def test_invalid_data_is_rejected_before_holdout_access(tmp_path):
     _open(s, bad, "b1")
     assert lab.run_and_record(s, bad, "ts_trend", seed=1, batch="b1").verdict == "invalid_data"
     assert s.one("SELECT COUNT(*) FROM lab_holdout_access") == 0
+
+
+def test_scorecard_and_preregistered_acceptance():
+    ds = _ds()
+    r = lab.run_experiment("ts_trend", ds, seed=1)
+    c = r.holdout["scorecard"]
+    for k in ("sharpe", "sortino", "ann_vol", "max_dd", "fold_positive_frac", "grid_median_score",
+              "regime_low_vol_sharpe", "regime_high_vol_sharpe", "checks", "acceptance_version"):
+        assert k in c
+    assert 0 <= c["fold_positive_frac"] <= 1 and c["ann_vol"] >= 0
+    assert set(c["checks"]) == {"fold_stability", "param_sensitivity", "regimes", "drawdown", "activity"}
+    # eligible for paper only if supported AND every pre-registered check passes
+    assert r.holdout["paper_stage_eligible"] == (r.verdict == "supported" and all(c["checks"].values()))
+    ex = lab.run_experiment("ts_trend", ds, seed=1, mode="exploratory")
+    assert ex.holdout["paper_stage_eligible"] is False
+
+
+def test_vol_proxy_has_no_lookahead():
+    ds = _ds()
+    v1 = lab._vol_proxy(ds["closes"], ds["bars"])
+    shocked = {k: list(x) for k, x in ds["closes"].items()}
+    for k in shocked:
+        shocked[k][500] *= 1.3                       # change the future
+    v2 = lab._vol_proxy(shocked, ds["bars"])
+    assert v1[:501] == v2[:501]                      # value at i uses bars < i only

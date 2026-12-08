@@ -138,13 +138,64 @@ def rank_candidates(latest: dict) -> list[dict]:
         rows.append({"hypothesis": k, "verdict": e.get("verdict"), "ci_low": ci[0], "sharpe": ho.get("sharpe"),
                      "t": ho.get("t_stat"), "t_needed": ho.get("t_needed_after_trials"), "n": ho.get("n"),
                      "bh_sharpe": ((e.get("baselines") or {}).get("buy_hold") or {}).get("sharpe"),
-                     "ex_low": (ho.get("excess_vs_bh_ci95_ann") or [None])[0], "mode": ho.get("mode", "legacy")})
+                     "ex_low": (ho.get("excess_vs_bh_ci95_ann") or [None])[0], "mode": ho.get("mode", "legacy"),
+                     "sortino": (ho.get("scorecard") or {}).get("sortino"),
+                     "paper_eligible": bool(ho.get("paper_stage_eligible"))})
     key = lambda r: (r["verdict"] == "supported", r["ci_low"] if r["ci_low"] is not None else -1e9,
                      r["sharpe"] if r["sharpe"] is not None else -1e9)
     return sorted(rows, key=key, reverse=True)
 
 
 # --------------------------------------------------------------- metrics
+
+
+# Pre-registered acceptance criteria for promoting a research result to the PAPER stage.
+# Versioned; changing them is a new version, never an edit after seeing results.
+ACCEPTANCE = {
+    "version": "paper-v1",
+    "verdict": "supported",                 # holdout gate incl. paired excess CI and Bonferroni
+    "min_fold_positive_frac": 0.75,         # validation folds with Sharpe > 0 (chosen params)
+    "min_grid_median_score": 0.0,           # parameter sensitivity: neighbours must not be negative
+    "min_regime_sharpe": -0.25,             # worst of low/high-volatility halves of the holdout
+    "max_holdout_dd": 0.25,
+    "min_holdout_trades_proxy_turnover": 2.0,
+}
+
+
+def scorecard(r: list[float], hold: dict, fold_rows: list[dict], chosen: dict, scores: dict, grid: tuple,
+              vol_proxy: list[float], periods: int = 365) -> dict:
+    """Unified evaluation independent of market: risk-adjusted returns, stability across folds,
+    parameter sensitivity and regime split. Inputs are holdout returns + validation results."""
+    n = len(r)
+    mu = sum(r) / n if n else 0.0
+    down = [x for x in r if x < 0]
+    dsd = math.sqrt(sum(x * x for x in down) / n) if n else 0.0
+    sd = math.sqrt(sum((x - mu) ** 2 for x in r) / (n - 1)) if n > 1 else 0.0
+    mine = [f["sharpe"] for f in fold_rows if f["params"] == chosen]
+    fs = sorted(scores.values())
+    # regime split: holdout bars with trailing volatility below/above its median
+    pairs = [(v, x) for v, x in zip(vol_proxy[-n:], r) if v is not None]
+    med = sorted(v for v, _ in pairs)[len(pairs) // 2] if pairs else None
+    lo_r = [x for v, x in pairs if med is not None and v <= med]
+    hi_r = [x for v, x in pairs if med is not None and v > med]
+    card = {
+        "sharpe": hold.get("sharpe"), "sortino": mu / dsd * math.sqrt(periods) if dsd > 0 else 0.0,
+        "ann_vol": sd * math.sqrt(periods), "max_dd": hold.get("max_dd"), "turnover": hold.get("turnover"),
+        "fold_positive_frac": sum(1 for x in mine if x > 0) / len(mine) if mine else 0.0,
+        "fold_sharpe_sd": (math.sqrt(sum((x - sum(mine) / len(mine)) ** 2 for x in mine) / (len(mine) - 1))
+                           if len(mine) > 1 else 0.0),
+        "grid_median_score": fs[len(fs) // 2] if fs else 0.0, "grid_size": len(grid),
+        "regime_low_vol_sharpe": metrics(lo_r)["sharpe"], "regime_high_vol_sharpe": metrics(hi_r)["sharpe"],
+    }
+    checks = {
+        "fold_stability": card["fold_positive_frac"] >= ACCEPTANCE["min_fold_positive_frac"],
+        "param_sensitivity": card["grid_median_score"] > ACCEPTANCE["min_grid_median_score"],
+        "regimes": min(card["regime_low_vol_sharpe"], card["regime_high_vol_sharpe"]) >= ACCEPTANCE["min_regime_sharpe"],
+        "drawdown": (card["max_dd"] or 1) <= ACCEPTANCE["max_holdout_dd"],
+        "activity": (card["turnover"] or 0) >= ACCEPTANCE["min_holdout_trades_proxy_turnover"],
+    }
+    card["checks"], card["acceptance_version"] = checks, ACCEPTANCE["version"]
+    return card
 
 
 def metrics(rets: list[float], periods: int = 365, turnover: float = 0.0, exposure: float = 0.0) -> dict:
@@ -412,7 +463,24 @@ def run_experiment(hkey: str, ds: dict, seed: int = 7, fee_bps: float = 10, slip
     else:
         verdict = "supported" if passes else "not_supported"
     notes = "research only; not tradable under current permissions" if not h.tradable_now else ""
+    vol_proxy = _vol_proxy(data, n)
+    card = scorecard(r, hold, fold_rows, chosen, scores, h.grid, vol_proxy[hold_lo:])
+    hold["scorecard"] = card
+    hold["paper_stage_eligible"] = (verdict == ACCEPTANCE["verdict"] and all(card["checks"].values())
+                                    and h.tradable_now)
     return ExperimentResult(hkey, verdict, chosen, fold_rows, hold, base, stress, trials, notes)
+
+
+def _vol_proxy(data: dict, n: int, win: int = 20) -> list:
+    """Equal-weight trailing 20-bar volatility known at the previous close (no look-ahead)."""
+    syms = sorted(data)
+    out = [None] * n
+    rets = [sum(data[s][i] / data[s][i - 1] - 1 for s in syms) / len(syms) if i else 0.0 for i in range(n)]
+    for i in range(win + 1, n):
+        w = rets[i - win:i]
+        m = sum(w) / win
+        out[i] = math.sqrt(sum((x - m) ** 2 for x in w) / (win - 1))
+    return out
 
 
 def _z_for_p(p: float) -> float:
