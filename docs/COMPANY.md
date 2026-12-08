@@ -36,6 +36,7 @@ anything. Live trading stays off; there is no endpoint or code path to turn it o
 - Load test (offline, throwaway DB): `python -m titan.loadtest --tasks 20000 --workers 8`. Sandbox result
   2026-12-08: 100k registry seeded in 0.3 s, 20,000 tasks at ~1,240 tasks/s with 5 ms simulated I/O,
   p99 11 ms, peak 8 concurrent agents (pool size), 19,366 distinct agents used, DB 15 MB.
+  Owner PC (Win 11, Py 3.14): seed 0.4 s, ~500 tasks/s, p50 16 ms, p99 24 ms, peak 8.
 
 ## Data sources (all free)
 
