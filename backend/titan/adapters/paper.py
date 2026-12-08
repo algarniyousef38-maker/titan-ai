@@ -36,6 +36,7 @@ class PaperBroker(BrokerAdapter):
         self.slippage_bps = slippage_bps
         self.fee_bps = fee_bps
         self.events: list[OrderEvent] = []
+        self.resting: dict[str, OrderRequest] = {}  # unfilled limit orders by client id
 
     def capabilities(self) -> Capabilities:
         return Capabilities("paper", frozenset(Market), False, True, None, "", "Local simulator")
@@ -55,15 +56,38 @@ class PaperBroker(BrokerAdapter):
     def place_order(self, order: OrderRequest) -> OrderEvent:
         if order.environment != Environment.PAPER:
             raise ValueError("paper broker accepts paper orders only")
+        px = self._marketable_price(order)
+        if px is None:
+            ev = OrderEvent(order.client_order_id, None, OrderStatus.SUBMITTED, Decimal("0"), None,
+                            self._clock(), Environment.PAPER, True, "resting (not marketable)")
+            self.resting[order.client_order_id] = order
+            self.events.append(ev)
+            return ev
+        return self._fill(order, px)
+
+    def check_resting(self) -> list[tuple[OrderRequest, OrderEvent]]:
+        """Re-price resting limit orders against fresh quotes and fill the ones
+        that have become marketable. Run on each quote update or timer tick and
+        pass every result to ExecutionGateway.on_order_event."""
+        out = []
+        for cid, order in list(self.resting.items()):
+            px = self._marketable_price(order)
+            if px is not None:
+                del self.resting[cid]
+                out.append((order, self._fill(order, px)))
+        return out
+
+    def _marketable_price(self, order: OrderRequest) -> Decimal | None:
+        """Fill price (far side plus slippage), or None if a limit order would not fill."""
         q = self._quote(order)
         slip = self.slippage_bps / Decimal("10000")
         px = q.ask * (1 + slip) if order.side == Side.BUY else q.bid * (1 - slip)
         if order.order_type == OrderType.LIMIT and order.limit_price is not None:
             if (order.side == Side.BUY and px > order.limit_price) or (order.side == Side.SELL and px < order.limit_price):
-                ev = OrderEvent(order.client_order_id, None, OrderStatus.SUBMITTED, Decimal("0"), None,
-                                self._clock(), Environment.PAPER, True, "resting (not marketable)")
-                self.events.append(ev)
-                return ev
+                return None
+        return px
+
+    def _fill(self, order: OrderRequest, px: Decimal) -> OrderEvent:
         mult = order.instrument.multiplier
         signed = order.quantity if order.side == Side.BUY else -order.quantity
         fee = px * order.quantity * mult * self.fee_bps / Decimal("10000")
@@ -78,8 +102,10 @@ class PaperBroker(BrokerAdapter):
                 avg = px
             elif (old.quantity > 0) == (signed > 0):
                 avg = (old.avg_price * old.quantity + px * signed) / new_q
+            elif (old.quantity > 0) != (new_q > 0):
+                avg = px          # position flipped: the remainder was opened at this fill
             else:
-                avg = old.avg_price
+                avg = old.avg_price  # partial reduce keeps the entry price
         if new_q == 0:
             self.positions.pop(key, None)
         else:
@@ -90,7 +116,11 @@ class PaperBroker(BrokerAdapter):
         return ev
 
     def cancel_order(self, client_order_id: str) -> OrderEvent:
-        ev = OrderEvent(client_order_id, None, OrderStatus.CANCELLED, Decimal("0"), None, self._clock(),
-                        Environment.PAPER, True)
+        if self.resting.pop(client_order_id, None) is None:
+            ev = OrderEvent(client_order_id, None, OrderStatus.REJECTED, Decimal("0"), None, self._clock(),
+                            Environment.PAPER, True, "cancel rejected: no resting order with this id")
+        else:
+            ev = OrderEvent(client_order_id, None, OrderStatus.CANCELLED, Decimal("0"), None, self._clock(),
+                            Environment.PAPER, True)
         self.events.append(ev)
         return ev

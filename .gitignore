@@ -10,3 +10,4 @@ node_modules/
 .next/
 data/
 backend/data/
+*.egg-info/
