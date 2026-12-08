@@ -168,7 +168,7 @@ def bootstrap_ci(rets: list[float], seed: int, n_boot: int = 500, block: int = 1
     for _ in range(n_boot):
         s = []
         while len(s) < n:
-            i = rng.randrange(0, n - block)
+            i = rng.randrange(0, n - block + 1)
             s.extend(rets[i:i + block])
         out.append(sum(s[:n]) / n * periods)
     out.sort()
@@ -474,9 +474,9 @@ def holdout_plan(store, ds: dict, batch: str, holdout_frac: float = 0.2, min_fre
     - seen before: confirmatory only on bars strictly after everything already seen
       (a genuinely later period, >= min_fresh bars); otherwise exploratory.
     Accesses from the same batch (one pre-planned run of the frozen catalog) do not count."""
-    syms, iv = _family(ds)
-    seen = store.one("SELECT MAX(seen_end) FROM lab_holdout_access WHERE symbols=? AND interval=? AND batch<>?",
-                     (syms, iv, batch))
+    # Conservative cross-universe embargo: changing a symbol set or interval
+    # must not turn previously observed market history into new evidence.
+    seen = store.one("SELECT MAX(seen_end) FROM lab_holdout_access WHERE batch<>?", (batch,))
     n = ds["bars"]
     std = int(n * (1 - holdout_frac))
     if not seen:
@@ -503,7 +503,21 @@ def run_and_record(store, ds: dict, hkey: str, seed: int, batch: str,
     family-wide trial count, append-only records."""
     backfill_legacy_access(store)
     plan = holdout_plan(store, ds, batch)
+    # A batch identifier is not permission to rerun a hypothesis, change
+    # datasets, or resume a batch using a different universe.
+    rows = store.q("SELECT hypothesis,dataset_hash FROM lab_holdout_access WHERE batch=?", (batch,))
+    if any(r["hypothesis"] == hkey or r["dataset_hash"] != ds["hash"] for r in rows):
+        plan["mode"] = "exploratory"
+        plan["reason"] = "batch already evaluated this hypothesis or a different dataset"
     base = (family_trials - len(HYP[hkey].grid)) if family_trials is not None else prior_trials(store)
+    # Reserve the access before evaluating; a crash must not erase exposure.
+    if hkey in GENERATORS:
+        ts = ds.get("t") or []
+        start = ts[plan["hold_lo"]] if plan["hold_lo"] < len(ts) else ds["start"]
+        syms, iv = _family(ds)
+        store.exec("INSERT INTO lab_holdout_access(created,symbols,interval,seen_start,seen_end,hypothesis,batch,mode,"
+                   "experiment_id,dataset_hash) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                   (_now(), syms, iv, start, ds["end"], hkey, batch, plan["mode"], None, ds["hash"]))
     res = run_experiment(hkey, ds, seed=seed, prior_trials=max(0, base), hold_lo=plan["hold_lo"],
                          mode=plan["mode"])
     res.notes = (res.notes + "; " if res.notes else "") + plan["reason"]
