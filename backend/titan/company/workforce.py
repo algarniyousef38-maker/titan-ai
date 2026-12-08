@@ -126,7 +126,12 @@ class Workforce:
 
     # ------------------------------------------------------------------ api
     def submit(self, function: str, use_cache: bool = True, **kwargs) -> Future:
-        return self._pool.submit(self.run, function, use_cache, **kwargs)
+        try:
+            return self._pool.submit(self.run, function, use_cache, **kwargs)
+        except RuntimeError as e:          # pool shut down (stopping): answer instead of raising in callbacks
+            f: Future = Future()
+            f.set_result(TaskResult(function, None, "blocked", None, summary=f"workforce stopped: {e}"[:300]))
+            return f
 
     def run(self, function: str, use_cache: bool = True, **kwargs) -> TaskResult:
         key = self._key(function, kwargs)
