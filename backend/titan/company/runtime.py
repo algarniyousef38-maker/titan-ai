@@ -112,6 +112,9 @@ class CompanyRuntime:
         self.ledger = ACCOUNT + ("@testnet" if use_testnet else "")
         book = self.store.one("SELECT cash, positions FROM paper_book WHERE account_id=?", (self.ledger,))
         cash = Decimal(book["cash"]) if book else PAPER_ALLOCATION_SAR / USDT_SAR
+        if book and not json.loads(book["positions"]) and not self.store.one("SELECT COUNT(*) FROM orders") \
+                and cash == Decimal("533.33"):
+            cash = PAPER_ALLOCATION_SAR / USDT_SAR      # one-time fix: v0.2.0 rounded the untouched opening cash
         bargs = (ACCOUNT, "USDT", cash, self._quote_for_order, clock)
         if use_testnet:
             from titan.adapters.binance_testnet import BinanceTestnetBroker
@@ -414,7 +417,8 @@ class CompanyRuntime:
         stop, take = sig["stop"], sig["take"]
         ok_bars, issue = self.bars_ok.get(sym, (False, "not checked"))
         proposal = {"symbol": sym, "side": "buy", "entry": entry, "stop": stop, "take": take,
-                    "oos": bt.data["out_of_sample"] if bt.status == "ok" else {}, "forecast": fc,
+                    "oos": bt.data["out_of_sample"] if bt.status == "ok" else {},
+                    "ins": bt.data.get("in_sample", {}) if bt.status == "ok" else {}, "forecast": fc,
                     "quote_age_s": (datetime.now(timezone.utc) - q.ts).total_seconds(),
                     "spread_bps": float(q.spread_bps), "bars_ok": ok_bars, "bars_issue": issue,
                     "fee_bps": 10, "slip_bps": 5, "kill_switch": self.state.kill_switch,

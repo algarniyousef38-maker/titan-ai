@@ -32,6 +32,9 @@ def review_lens(lens: str, proposal: dict) -> dict:
             ok = False; notes.append("only long entries are allowed")
     elif lens == "statistics":
         oos = p.get("oos") or {}
+        ins = p.get("ins") or {}
+        if ins and ins.get("sharpe", 0) <= 0:
+            ok = False; notes.append(f"in-sample Sharpe {ins.get('sharpe', 0):.2f} <= 0 (OOS result may be luck)")
         if oos.get("trades", 0) < 5:
             ok = False; notes.append(f"only {oos.get('trades', 0)} out-of-sample trades (<5)")
         if (oos.get("profit_factor") or 0) < 1.0:

@@ -248,3 +248,9 @@ def test_weak_champion_is_rolled_back_on_start(tmp_path):
 def test_equity_exact_without_trades(rt):
     rt.cycle()
     assert rt.risk_report()["equity_sar"] == 2000.0
+
+
+def test_statistics_lens_rejects_negative_in_sample():
+    p = {"oos": {"trades": 14, "profit_factor": 1.4, "max_drawdown": 0.02}, "ins": {"sharpe": -6.58}}
+    v = review.review_lens("statistics", p)
+    assert not v["approve"] and "in-sample" in v["notes"][0]
