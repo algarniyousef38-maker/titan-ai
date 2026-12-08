@@ -200,6 +200,26 @@ class CompanyRuntime:
         p.write_text(tok)
         return tok
 
+    def rotate_owner_token(self) -> str:
+        """Issue a new owner token (local console only; old token stops working)."""
+        tok = pysecrets.token_urlsafe(24)
+        if self._secrets is not None:
+            try:
+                self._secrets.set("owner_token", tok)
+                self.owner_token = tok
+                self.store.decision("owner_token_rotated", "", "ok", {"store": "keyring"})
+                return tok
+            except Exception:  # noqa: BLE001
+                pass
+        if os.environ.get("TITAN_ALLOW_FILE_TOKEN") != "1":
+            raise RuntimeError("keyring unavailable; cannot rotate owner token")
+        p = self.data_dir / "owner_token.txt"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(tok, encoding="utf-8")
+        self.owner_token = tok
+        self.store.decision("owner_token_rotated", "", "ok", {"store": "file"})
+        return tok
+
     def verify_owner(self, token: str) -> bool:
         return bool(token) and pysecrets.compare_digest(token, self.owner_token)
 

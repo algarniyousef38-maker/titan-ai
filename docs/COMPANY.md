@@ -25,6 +25,17 @@ anything. Live trading stays off; there is no endpoint or code path to turn it o
 - USDT valued at the SAMA USD peg 3.75 (paper valuation only).
 - Crypto session window set to 24/7 for the paper account.
 - Protective stops/targets are simulated by the loop (checked every cycle), not resting broker orders.
+- Fill model: far side of the book + 5 bps slippage + 10 bps fee; limit orders rest until marketable. With
+  positions of ~100 USDT on BTC/ETH/SOL/BNB, depth/partial-fill effects are negligible and not modelled; the
+  research stress lab instead re-tests every strategy with fees x2/x3, a 1-bar delay and 5 % missing bars.
+
+## Operations
+
+- Rotate the owner token: stop TITAN, run `python -m titan --rotate-token` in `backend`, then start again.
+  The new token is printed once; the old one stops working immediately.
+- Load test (offline, throwaway DB): `python -m titan.loadtest --tasks 20000 --workers 8`. Sandbox result
+  2026-12-08: 100k registry seeded in 0.3 s, 20,000 tasks at ~1,240 tasks/s with 5 ms simulated I/O,
+  p99 11 ms, peak 8 concurrent agents (pool size), 19,366 distinct agents used, DB 15 MB.
 
 ## Data sources (all free)
 

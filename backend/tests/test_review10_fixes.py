@@ -127,3 +127,14 @@ def test_no_plaintext_token_without_opt_in(tmp_path, monkeypatch):
     monkeypatch.delenv("TITAN_ALLOW_FILE_TOKEN", raising=False)
     with pytest.raises(RuntimeError):
         CompanyRuntime(tmp_path, binance=FakeBinance(), stooq=FakeStooq(), secret_store=None)
+
+
+def test_owner_token_rotation(tmp_path):
+    s = DictSecrets()
+    r = CompanyRuntime(tmp_path, binance=FakeBinance(), stooq=FakeStooq(), secret_store=s, seed=1)
+    old = r.owner_token
+    new = r.rotate_owner_token()
+    assert new != old and not r.verify_owner(old) and r.verify_owner(new)
+    assert s.get("owner_token") == new
+    r2 = CompanyRuntime(tmp_path, binance=FakeBinance(), stooq=FakeStooq(), secret_store=s, seed=1)
+    assert r2.verify_owner(new) and not r2.verify_owner(old)
