@@ -99,8 +99,10 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
             "us": {"source": "stooq (delayed EOD)", "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat()}
                                                             for s, b in rt.us_bars.items()}, "last_error": rt.stooq.last_error},
             "brokers": {
-                "paper": "connected (local simulator)",
-                "binance": "market data: public API (no key). Trading: not connected (needs testnet keys from owner)",
+                "paper": f"connected ({rt.execution_venue})",
+                "binance": "market data: public API (no key). Execution: " + (
+                    "Spot TESTNET connected (test funds)" if rt.execution_venue == "Binance Spot testnet"
+                    else "not connected (needs testnet keys: scripts/set-secret.ps1)"),
                 "ibkr": "not connected (needs IB Gateway + paper account login on this PC)",
                 "saudi": "not connected (no verified authorized execution API)",
             },

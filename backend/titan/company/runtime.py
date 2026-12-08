@@ -99,8 +99,21 @@ class CompanyRuntime:
         self.risk = RiskEngine(self.config, self.state, cal)
         book = self.store.one("SELECT cash, positions FROM paper_book WHERE account_id=?", (ACCOUNT,))
         cash = Decimal(book["cash"]) if book else (PAPER_ALLOCATION_SAR / USDT_SAR).quantize(Decimal("0.01"))
-        self.broker = PaperBroker(ACCOUNT, "USDT", cash, self._quote_for_order, lambda: datetime.now(timezone.utc),
-                                  slippage_bps=Decimal("5"), fee_bps=Decimal("10"))
+        bargs = (ACCOUNT, "USDT", cash, self._quote_for_order, lambda: datetime.now(timezone.utc))
+        bkw = {"slippage_bps": Decimal("5"), "fee_bps": Decimal("10")}
+        self.execution_venue = "local simulator"
+        if self.secrets_has("binance_testnet_key") and self.secrets_has("binance_testnet_secret"):
+            from titan.adapters.binance_testnet import BinanceTestnetBroker
+            self.broker = BinanceTestnetBroker(*bargs, api_key=self._secrets.get("binance_testnet_key"),
+                                               api_secret=self._secrets.get("binance_testnet_secret"), **bkw)
+            try:
+                self.broker.ping_account()
+                self.execution_venue = "Binance Spot testnet"
+            except Exception as e:  # noqa: BLE001 - fail back to the local simulator, loudly
+                self.store.error("binance_testnet", f"{type(e).__name__}: {str(e)[:200]}")
+                self.broker = PaperBroker(*bargs, **bkw)
+        else:
+            self.broker = PaperBroker(*bargs, **bkw)
         if book:
             for p in json.loads(book["positions"]):
                 inst = Instrument(p["symbol"], Market.CRYPTO_SPOT, "USDT")

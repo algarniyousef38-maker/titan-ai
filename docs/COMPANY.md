@@ -59,7 +59,8 @@ only FastAPI, Uvicorn, Pydantic, keyring and tzdata.
 
 ## What is NOT done
 
-- Broker connections: Binance testnet keys, IBKR paper (IB Gateway) — need owner credentials.
+- Binance Spot **testnet** execution is implemented (`adapters/binance_testnet.py`, LIMIT IOC, signed, host hard-wired to testnet). It activates when the owner stores keys with `scripts\set-secret.ps1 binance_testnet_key` / `binance_testnet_secret`; otherwise the local simulator is used.
+- IBKR paper (IB Gateway) — needs owner login on the PC.
 - Saudi data/execution, macro, news sources.
 - Telegram notifications (code ready; needs bot token + chat id in Credential Manager).
 - Live trading: requires the owner's explicit approval per market after reviewing paper results.
