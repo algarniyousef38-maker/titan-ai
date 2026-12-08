@@ -227,6 +227,22 @@ def build_handlers(rt) -> dict:
         res["rollback"] = rb
         return ok("improve.evaluate", res, f"{res['action']}; rollback: {rb['action']}")
 
+    # --------------------------------------------------------- research lab
+    def research_run(seed: int):
+        from titan.research import lab
+        bars = {}
+        for sym in rt.research_symbols:
+            bars[sym] = rt.binance.klines(sym, "1d", 1000)
+        ds = lab.dataset_from_bars(bars, "1d", getattr(rt.binance, "host_used", None) or "binance-public")
+        lab.save_dataset(rt.store, ds)
+        out = {}
+        for h in lab.CATALOG:
+            res = lab.run_experiment(h.key, ds, seed=seed, prior_trials=lab.prior_trials(rt.store, h.key))
+            lab.record(rt.store, ds, res, seed)
+            out[h.key] = res.verdict
+        return ok("research.run", {"dataset": ds["hash"], "bars": ds["bars"], "verdicts": out},
+                  f"dataset {ds['hash']} ({ds['bars']} daily bars): " + ", ".join(f"{k}={v}" for k, v in out.items()))
+
     # ------------------------------------------------------------ exec
     def exec_health():
         st = rt.workforce.stats()
@@ -250,5 +266,5 @@ def build_handlers(rt) -> dict:
         "portfolio.mark": portfolio_mark, "risk.report": risk_report, "review.lens": lens,
         "security.audit": security_audit, "compliance.audit": compliance_audit,
         "strategy.mutate": strategy_mutate, "improve.evaluate": improve_evaluate,
-        "exec.health": exec_health, "exec.report": exec_report,
+        "exec.health": exec_health, "exec.report": exec_report, "research.run": research_run,
     }

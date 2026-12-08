@@ -206,6 +206,27 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
                 "owner_only": ["enable_live_trading", "change_risk_limits", "release_kill_switch", "add_broker_keys"],
                 "never": ["withdraw", "transfer"]}
 
+    @app.get("/api/research", dependencies=[Depends(auth)])
+    def research():
+        import json as _j
+        from titan.research import lab
+        exps = rt.store.q("SELECT id, created, hypothesis, dataset_hash, code_hash, seed, chosen, holdout, baselines, "
+                          "stress, trials, verdict, notes FROM lab_experiment ORDER BY id DESC LIMIT 60")
+        for e in exps:
+            for k in ("chosen", "holdout", "baselines", "stress"):
+                e[k] = _j.loads(e[k]) if e[k] else None
+        return {"catalog": [{"key": h.key, "ar": h.title_ar, "en": h.title_en, "source": h.source, "assumptions": h.assumptions,
+                             "data": h.data, "falsify": h.falsify, "tradable_now": h.tradable_now,
+                             "available": "crypto_daily" in h.needs} for h in lab.CATALOG],
+                "datasets": rt.store.q("SELECT hash, created, source, symbols, interval, start, end, bars, gaps, provenance "
+                                       "FROM lab_dataset ORDER BY created DESC LIMIT 10"),
+                "experiments": exps}
+
+    @app.post("/api/research/run", dependencies=[Depends(auth)])
+    def research_run():
+        f = rt.workforce.submit("research.run", use_cache=False, seed=rt.rng.randrange(1 << 30))
+        return {"queued": True, "done": f.done()}
+
     @app.get("/api/report", dependencies=[Depends(auth)])
     def report():
         return rt.store.get("last_exec_report") or rt.daily_report()

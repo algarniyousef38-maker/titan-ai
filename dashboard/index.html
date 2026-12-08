@@ -101,7 +101,7 @@ const T={
  confirm_kill:"تفعيل إيقاف الطوارئ؟ سيمنع أي صفقة جديدة.",flatten:"وأغلق كل المراكز الورقية أيضًا؟",
  release_prompt:"لتحرير الإيقاف أعد إدخال رمز المالك:",cycle:"دورة",lastcycle:"آخر دورة",tokens:"التوكن",
  caps:"الحدود المعتمدة",planning:"رأس المال المخطط",options:"سقف الأوبشن",alloc:"المخصص الورقي",withdraw:"السحب والتحويل",
- forbidden:"ممنوع",evidence:"الأدلة التشغيلية",venue:"جهة التنفيذ",recon:"المطابقة",unknown:"أوامر مجهولة النتيجة",
+ forbidden:"ممنوع",research:"مختبر الأبحاث",hyp:"الفرضية",verdict:"النتيجة",holdout:"بيانات الاختبار المحجوزة",runlab:"تشغيل التجارب الآن",lab_note:"بحث فقط: لا تُرسل أي إشارة من المختبر إلى التنفيذ. النتائج على بيانات سابقة ولا تضمن أداءً مستقبليًا.",evidence:"الأدلة التشغيلية",venue:"جهة التنفيذ",recon:"المطابقة",unknown:"أوامر مجهولة النتيجة",
  datasrc:"مصدر البيانات",fn_ok:"وظائف تعمل",fn_blocked:"وظائف محجوبة",fn_none:"لم تعمل بعد",
  polled:"الوقف والهدف يُفحصان كل دورة (ليسا أوامر قائمة لدى الوسيط). الأرباح محاكاة بعد خصم رسوم مقدّرة.",owner_only:"للمالك فقط",never:"ممنوع دائمًا",perm:"الصلاحية",dept:"الإدارة",report:"تقرير الرئيس التنفيذي"},
  en:{overview:"Overview",org:"Org chart",markets:"Markets",positions:"Trades & positions",strategies:"Strategies",
@@ -118,7 +118,7 @@ const T={
  confirm_kill:"Engage emergency stop? No new trades will open.",flatten:"Also close all paper positions?",
  release_prompt:"Re-enter the owner token to release the stop:",cycle:"Cycle",lastcycle:"Last cycle",tokens:"Tokens",
  caps:"Approved caps",planning:"Planning capital",options:"Options cap",alloc:"Paper allocation",withdraw:"Withdrawals & transfers",
- forbidden:"blocked",evidence:"Operational evidence",venue:"Execution venue",recon:"Reconciliation",unknown:"unknown orders",
+ forbidden:"blocked",research:"Research lab",hyp:"Hypothesis",verdict:"Verdict",holdout:"Untouched holdout",runlab:"Run experiments now",lab_note:"Research only: no lab signal is routed to execution. Results are historical and do not guarantee future performance.",evidence:"Operational evidence",venue:"Execution venue",recon:"Reconciliation",unknown:"unknown orders",
  datasrc:"Market data",fn_ok:"Functions working",fn_blocked:"Functions blocked",fn_none:"Not run yet",
  polled:"Stops/targets are polled each cycle (not resting broker orders). P&L is simulated, net of modelled fees.",owner_only:"Owner only",never:"Never allowed",perm:"Permission",dept:"Department",report:"CEO report"}};
 let L=localStorage.getItem("lang")||"ar", TOKEN=sessionStorage.getItem("tok")||"", TAB=new URLSearchParams(location.search).get("t")||"overview", D={};
@@ -135,7 +135,7 @@ async function api(p,opt={}){const r=await fetch(p,{...opt,headers:{"X-Titan-Tok
 function applyLang(){document.documentElement.lang=L;document.documentElement.dir=L==="ar"?"rtl":"ltr";
  $("#langBtn").textContent=L==="ar"?"English":"العربية";
  document.querySelectorAll("[data-i]").forEach(e=>e.textContent=t(e.dataset.i));
- const tabs=["overview","org","markets","positions","strategies","resources","log","notif","perms"];
+ const tabs=["overview","org","markets","positions","strategies","research","resources","log","notif","perms"];
  $("#nav").innerHTML=tabs.map(k=>`<button data-tab="${k}" class="${k===TAB?"act":""}">${t(k)}</button>`).join("");
  render()}
 $("#langBtn").onclick=()=>{L=L==="ar"?"en":"ar";localStorage.setItem("lang",L);applyLang()};
@@ -156,7 +156,7 @@ async function load(){
  try{
   D.ov=await api("/api/overview");
   const need={org:["/api/departments","dept"],markets:["/api/markets","mk"],positions:["/api/positions","pos"],
-   strategies:["/api/strategies","st"],resources:["/api/resources","res"],log:["/api/log","log"],notif:["/api/notifications","nt"],
+   strategies:["/api/strategies","st"],research:["/api/research","rs"],resources:["/api/resources","res"],log:["/api/log","log"],notif:["/api/notifications","nt"],
    perms:["/api/permissions","pm"]}[TAB];
   if(TAB==="overview"){[D.eq,D.dept,D.rep,D.pos]=await Promise.all([api("/api/equity"),api("/api/departments"),api("/api/report"),api("/api/positions")])}
   else if(need) D[need[1]]=await api(need[0]);
@@ -244,6 +244,18 @@ function render(){header();const a=$("#app");if(!D.ov){return}
   ${(D.st||[]).map(s=>`<tr><td>v${s.version}</td><td class="${s.status==="champion"?"pos":s.status==="rejected"||s.status==="rolled_back"?"neg":""}">${s.status}</td>
   <td class="mono sub">${esc(Object.entries(s.params).map(([k,v])=>k+"="+v).join(" "))}</td>
   <td class="mono sub">${esc(Object.entries(s.metrics).map(([k,v])=>k+"="+(typeof v==="number"?v.toFixed(3):v)).join(" "))}</td><td>${ftime(s.ts)}<div class="sub">${esc(s.note)}</div></td></tr>`).join("")}</table></div>`}
+ if(TAB==="research"&&D.rs){const R=D.rs;const last={};R.experiments.forEach(e=>{if(!last[e.hypothesis])last[e.hypothesis]=e});
+  const vc=v=>v==="supported"?"pos":v==="not_supported"?"neg":"warn";
+  h+=`<p class="note">${t("lab_note")}</p><p><button class="btn" id="runLab">${t("runlab")}</button></p>
+  <div class="card"><h3>${t("research")}</h3><table><tr><th>${t("hyp")}</th><th>${t("verdict")}</th><th>${t("holdout")}</th><th>buy&hold</th><th>stress (fees×2 / delay)</th><th>trials</th></tr>
+  ${R.catalog.map(c=>{const e=last[c.key];const ho=e?.holdout||{};const bh=e?.baselines?.buy_hold||{};
+   return `<tr><td><b>${esc(L==="ar"?c.ar:c.en)}</b><div class="sub">${esc(c.assumptions)}</div><div class="sub">✗ ${esc(c.falsify)}</div>
+   <a class="sub" href="${esc(c.source)}" target="_blank" rel="noopener noreferrer">source</a>${c.tradable_now?"":` <span class="tag">research-only</span>`}</td>
+   <td class="${vc(e?.verdict)}">${esc(e?.verdict||(c.available?"not run":"unavailable"))}</td>
+   <td class="mono sub">${ho.sharpe!=null?`Sharpe ${ho.sharpe.toFixed(2)} · ret ${pct(ho.total)} · DD ${pct(-ho.max_dd)} · n=${ho.n} · t=${(ho.t_stat||0).toFixed(2)}/${(ho.t_needed_after_trials||0).toFixed(2)}`:"—"}</td>
+   <td class="mono sub">${bh.sharpe!=null?`Sharpe ${bh.sharpe.toFixed(2)} · ${pct(bh.total)}`:"—"}</td>
+   <td class="mono sub">${e?.stress?.fees_x2!=null?`${e.stress.fees_x2.toFixed(2)} / ${e.stress.delay_1_bar.toFixed(2)}`:"—"}</td><td>${e?.trials??"—"}</td></tr>`}).join("")}</table></div>
+  <div class="card" style="margin-top:12px"><h3>Datasets</h3><table>${R.datasets.map(d=>`<tr><td class="mono">${d.hash}</td><td>${esc(d.source)}</td><td>${d.interval} · ${d.bars} bars · gaps ${d.gaps}</td><td>${ftime(d.start)} → ${ftime(d.end)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>`}
  if(TAB==="resources"&&D.res){const x=D.res;
   h+=`<div class="grid g4"><div class="card"><h3>Workers</h3><div class="big">${x.workers.active}/${x.workers.max}</div></div>
   <div class="card"><h3>Cache hits</h3><div class="big">${num(x.cache_hits_session,0)}</div></div>
@@ -266,6 +278,7 @@ function render(){header();const a=$("#app");if(!D.ov){return}
   <div class="card"><h3>${t("never")}</h3>${D.pm.never.map(x=>`<span class="tag neg">${esc(x)}</span>`).join("")}</div></div>`}
  a.innerHTML=h;
  a.querySelectorAll(".dept").forEach(el=>el.onclick=()=>openDept(el.dataset.k));
+ const rl=document.getElementById("runLab");if(rl)rl.onclick=async()=>{rl.disabled=true;await api("/api/research/run",{method:"POST"});setTimeout(load,4000)};
 }
 
 async function openDept(k){const d=(D.dept||[]).find(x=>x.key===k);const x=await api(`/api/departments/${k}/agents?limit=40`);

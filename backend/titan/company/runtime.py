@@ -83,6 +83,9 @@ class CompanyRuntime:
         self.running = False
         self._lock = threading.RLock()
 
+        from titan.research.lab import LAB_SCHEMA
+        self.store._c.executescript(LAB_SCHEMA)
+        self.research_symbols = list(WATCHLIST)
         t0 = time.perf_counter()
         n = seed_registry(self.store)
         self.store.put("registry_seed_ms", int((time.perf_counter() - t0) * 1000))
@@ -547,6 +550,8 @@ class CompanyRuntime:
         if self.cycle_no % 30 == 3:      # backtesting desk re-validates the champion on fresh data
             for s in have:
                 W.submit("quant.backtest", symbol=s, params=p)
+        if self.cycle_no % 1440 == 4:    # research lab: once a day on fresh daily bars (research only)
+            W.submit("research.run", use_cache=False, seed=self.rng.randrange(1 << 30))
         if self.cycle_no % 360 == 2:     # ~every 6 h at 60 s cycles (research only; no auto-promotion)
             seed = self.rng.randrange(1 << 30)
             W.submit("strategy.mutate", use_cache=False, params=p, seed=seed)

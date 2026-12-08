@@ -60,3 +60,24 @@ class DictSecrets:
 
     def set(self, k, v):
         self.d[k] = v
+
+
+def daily(fb, n=700):
+    """Helper: FakeBinance producing daily bars with symbol-specific drift."""
+    import math as _m
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from decimal import Decimal as _D
+    from titan.adapters.base import Bar as _B
+
+    def kl(symbol, interval="1d", limit=1000):
+        end = _dt.now(_tz.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        k = sum(map(ord, symbol)) % 7
+        out = []
+        for i in range(n):
+            px = 100 * _m.exp(0.0007 * i * (1 + k / 10)) * (1 + 0.1 * _m.sin(i / (15 + k)))
+            out.append(_B(end - _td(days=n - i), _D(str(px)), _D(str(px * 1.01)), _D(str(px * 0.99)), _D(str(px)), _D("1"), "fake"))
+        return out
+    fb.klines_daily = kl
+    orig = fb.klines
+    fb.klines = lambda symbol, interval="15m", limit=1000: kl(symbol) if interval == "1d" else orig(symbol, interval, limit)
+    return fb
