@@ -303,3 +303,36 @@ def test_vol_proxy_has_no_lookahead():
         shocked[k][500] *= 1.3                       # change the future
     v2 = lab._vol_proxy(shocked, ds["bars"])
     assert v1[:501] == v2[:501]                      # value at i uses bars < i only
+
+
+@pytest.mark.parametrize("hk", ["vol_managed", "st_reversal", "ts_trend", "xs_momentum"])
+def test_generators_have_no_lookahead_and_are_long_only(hk):
+    ds = _ds()
+    gen, p = lab.GENERATORS[hk], lab.HYP[hk].grid[0]
+    base, _, expo = gen(ds["closes"], p, 200, 700, 0.0015)
+    shocked = {k: list(v) for k, v in ds["closes"].items()}
+    for k in shocked:
+        shocked[k][650] *= 0.5
+    after, _, _ = gen(shocked, p, 200, 700, 0.0015)
+    cut = 650 - 200 - (len(base) - len(after))
+    assert base[:cut - 1] == after[:cut - 1]              # returns before the shocked bar are unchanged
+    assert 0.0 <= expo <= 1.0
+
+
+def test_new_hypotheses_run_and_catalog_additions_only(tmp_path, monkeypatch):
+    from titan.company.runtime import CompanyRuntime
+    rt = CompanyRuntime(tmp_path, binance=daily(FakeBinance()), stooq=FakeStooq(), secret_store=DictSecrets(), seed=2)
+    for hk in ("vol_managed", "st_reversal"):
+        r = lab.run_experiment(hk, _ds(), seed=1)
+        assert r.verdict in ("supported", "not_supported") and "scorecard" in r.holdout
+    first = rt.workforce.run("research.run", use_cache=False, seed=5)
+    assert set(first.data["verdicts"]) == {h.key for h in lab.CATALOG}
+    # simulate a catalog extension on the same dataset: only the new hypothesis is evaluated
+    extra = lab.Hypothesis("ts_trend_fast", "x", "x", "x", "x", "x", "x", ("crypto_daily",), True, ({"fast": 3, "slow": 15},))
+    monkeypatch.setattr(lab, "CATALOG", lab.CATALOG + (extra,))
+    monkeypatch.setitem(lab.HYP, "ts_trend_fast", extra)
+    monkeypatch.setitem(lab.GENERATORS, "ts_trend_fast", lab.GENERATORS["ts_trend"])
+    monkeypatch.setattr(lab, "CATALOG_VERSION", "v-test")
+    second = rt.workforce.run("research.run", use_cache=False, seed=6)
+    assert list(second.data["verdicts"]) == ["ts_trend_fast"]
+    assert second.data["verdicts"]["ts_trend_fast"] == "exploratory"      # same, already exposed holdout

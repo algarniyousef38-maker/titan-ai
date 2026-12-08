@@ -22,7 +22,7 @@ Single source of truth for open work. Ordered by severity, then dependency. Stat
 1. ✅ Research integrity (PR #12 review, #11): batch manifests, atomic reservation, global embargo, resume — `01aaf38`
 2. ✅ Dataset validation before holdout access — `77cc911`
 3. ✅ Unified strategy scorecard + pre-registered acceptance criteria (research → paper) — see commit below
-4. ⬜ New crypto hypotheses: short-horizon mean reversion, volatility targeting (published basis, tested under the ledger)
+4. ✅ New crypto hypotheses: short-horizon mean reversion, volatility targeting (published basis, tested under the ledger)
 5. ⬜ Market calendar module (US NYSE/NASDAQ, Saudi Tadawul, crypto 24/7): sessions, holidays, settlement, currency
 6. ⬜ Triage old PRs; port PR #4 (GARCH, regimes, greeks) with tests
 7. ⏳ US research path (Alpha Vantage key)

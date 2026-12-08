@@ -267,7 +267,12 @@ def build_handlers(rt) -> dict:
             batch, todo = st["batch"], [h for h in st["hypotheses"] if h not in st["recorded"]]
         else:
             batch = f"{ds['hash']}:{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}:{seed}"
-            todo = [h.key for h in lab.CATALOG]
+            done = {r["hypothesis"] for r in rt.store.q("SELECT DISTINCT hypothesis FROM lab_experiment "
+                                                          "WHERE dataset_hash=?", (ds["hash"],))}
+            todo = [h.key for h in lab.CATALOG if h.key not in done]    # catalog additions only
+            if not todo:
+                return ok("research.run", {"dataset": ds["hash"], "bars": ds["bars"], "skipped": "dataset unchanged"},
+                          f"dataset {ds['hash']}: every catalog hypothesis already evaluated (no new trials)")
             lab.open_batch(rt.store, ds, todo, batch)
         fam = lab.batch_family_trials(rt.store)
         out = {}

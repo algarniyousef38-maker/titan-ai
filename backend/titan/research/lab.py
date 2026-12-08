@@ -84,6 +84,21 @@ CATALOG: tuple[Hypothesis, ...] = (
                "Daily closes BTCUSDT, ETHUSDT.", "Holdout Sharpe <= 0 or spread not stationary-like (half-life > window).",
                ("crypto_daily",), False,
                ({"win": 60, "z": 2.0}, {"win": 30, "z": 1.5})),
+    Hypothesis("vol_managed", "تعرض مُدار بالتقلب", "Volatility-managed exposure",
+               "https://doi.org/10.1111/jofi.12513",
+               "Moreira & Muir (2017, JF): scaling exposure by inverse recent variance raises Sharpe. Long-only BTC, "
+               "weight = min(1, target vol / trailing realized vol), decided at the previous close; no leverage.",
+               "Daily closes BTCUSDT.", "Holdout Sharpe not above buy-and-hold BTC, or paired excess CI includes 0.",
+               ("crypto_daily",), True,
+               ({"target": 0.4, "win": 20}, {"target": 0.6, "win": 20}, {"target": 0.4, "win": 30})),
+    Hypothesis("st_reversal", "ارتداد قصير المدى", "Short-horizon reversal",
+               "https://doi.org/10.1111/j.1540-6261.1990.tb05110.x",
+               "Jegadeesh (1990, JF) short-term reversal in equities; crypto evidence leans the other way "
+               "(Liu, Tsyvinski & Zhu 2022, JF, doi 10.1111/jofi.13119). Long assets after a sharp k-day drop, "
+               "hold h days, equal weight.",
+               "Daily closes for the 4 majors.", "Holdout Sharpe <= 0 or not above equal-weight buy-and-hold.",
+               ("crypto_daily",), True,
+               ({"k": 3, "drop": 0.08, "hold": 3}, {"k": 5, "drop": 0.12, "hold": 3}, {"k": 3, "drop": 0.12, "hold": 5})),
     Hypothesis("value_factor", "عامل القيمة", "Value factor",
                "https://www.aqr.com/Insights/Research/Journal-Article/Value-and-Momentum-Everywhere",
                "Cheap assets (book/price) outperform.", "Point-in-time fundamentals with filing dates, delisted names.",
@@ -106,7 +121,8 @@ MARKETS: tuple[dict, ...] = (
      "data": "available: Binance public klines/book ticker (no key)", "entitlement": "public market data",
      "execution": "paper simulator; Binance Spot testnet when owner adds testnet keys",
      "costs": "modelled 10 bps fee + 5 bps slippage per side", "hypotheses": ["ts_trend", "ts_trend_volregime",
-                                                                         "xs_momentum", "pairs_btc_eth"]},
+                                                                         "xs_momentum", "pairs_btc_eth",
+                                                                         "vol_managed", "st_reversal"]},
     {"key": "crypto_futures", "ar": "العقود الآجلة للعملات", "en": "Crypto USD-M futures",
      "data": "public data exists (Binance fapi) — not wired yet", "entitlement": "public market data",
      "execution": "not permitted: leverage needs an explicit owner configuration (cap 3x)",
@@ -315,11 +331,53 @@ def pairs(data: dict, p: dict, lo: int, hi: int, cost: float):
     return rets, turn, expo / max(1, len(rets))
 
 
+def vol_managed(data: dict, p: dict, lo: int, hi: int, cost: float, sym: str = "BTCUSDT"):
+    c = data[sym]
+    w_ = p["win"]
+    rets, pos, turn, expo = [], 0.0, 0.0, 0.0
+    for i in range(max(lo, w_ + 2), hi):
+        r = [c[j] / c[j - 1] - 1 for j in range(i - w_, i)]          # returns known at close i-1
+        m = sum(r) / w_
+        vol = math.sqrt(sum((x - m) ** 2 for x in r) / (w_ - 1)) * math.sqrt(365)
+        want = min(1.0, p["target"] / vol) if vol > 0 else 0.0
+        tc = abs(want - pos) * cost
+        turn += abs(want - pos)
+        pos = want
+        expo += pos
+        rets.append(pos * (c[i] / c[i - 1] - 1) - tc)
+    return rets, turn, expo / max(1, len(rets))
+
+
+def st_reversal(data: dict, p: dict, lo: int, hi: int, cost: float):
+    syms = sorted(data)
+    k, hold = p["k"], p["hold"]
+    held: dict[str, int] = {}
+    rets, turn, expo = [], 0.0, 0
+    w_prev = {s: 0.0 for s in syms}
+    for i in range(max(lo, k + 2), hi):
+        j = i - 1
+        for s in syms:
+            if held.get(s, 0) > 0:
+                held[s] -= 1
+            elif data[s][j] / data[s][j - k] - 1 <= -p["drop"]:
+                held[s] = hold
+        active = [s for s in syms if held.get(s, 0) > 0]
+        w = {s: (1.0 / len(syms) if s in active else 0.0) for s in syms}
+        tc = sum(abs(w[s] - w_prev[s]) for s in syms) * cost
+        turn += sum(abs(w[s] - w_prev[s]) for s in syms)
+        w_prev = w
+        expo += bool(active)
+        rets.append(sum(w[s] * (data[s][i] / data[s][i - 1] - 1) for s in syms) - tc)
+    return rets, turn, expo / max(1, len(rets))
+
+
 GENERATORS: dict[str, Callable] = {
     "ts_trend": lambda d, p, lo, hi, c: ts_trend(d, p, lo, hi, c),
     "ts_trend_volregime": lambda d, p, lo, hi, c: ts_trend(d, p, lo, hi, c, volfilter=True),
     "xs_momentum": xs_momentum,
     "pairs_btc_eth": pairs,
+    "vol_managed": lambda d, p, lo, hi, c: vol_managed(d, p, lo, hi, c),
+    "st_reversal": st_reversal,
 }
 
 
@@ -547,7 +605,7 @@ def prior_trials(store, hkey: str | None = None) -> int:
 # - Plan + reservation happen in one BEGIN IMMEDIATE transaction, before evaluation, so concurrent
 #   processes cannot both get a confirmatory holdout and a crash cannot erase exposure.
 
-CATALOG_VERSION = "v1"
+CATALOG_VERSION = "v2"   # v2: + vol_managed, st_reversal
 
 
 def ensure_schema(store) -> None:
