@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS lab_experiment (
   trials INTEGER, verdict TEXT, notes TEXT);
 CREATE TRIGGER IF NOT EXISTS lab_exp_no_u BEFORE UPDATE ON lab_experiment BEGIN SELECT RAISE(ABORT,'append-only'); END;
 CREATE TRIGGER IF NOT EXISTS lab_exp_no_d BEFORE DELETE ON lab_experiment BEGIN SELECT RAISE(ABORT,'append-only'); END;
+CREATE TABLE IF NOT EXISTS lab_holdout_access (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT, symbols TEXT, interval TEXT, seen_start TEXT, seen_end TEXT,
+  hypothesis TEXT, batch TEXT, mode TEXT, experiment_id INTEGER, dataset_hash TEXT);
+CREATE TRIGGER IF NOT EXISTS lab_ho_no_u BEFORE UPDATE ON lab_holdout_access BEGIN SELECT RAISE(ABORT,'append-only'); END;
+CREATE TRIGGER IF NOT EXISTS lab_ho_no_d BEFORE DELETE ON lab_holdout_access BEGIN SELECT RAISE(ABORT,'append-only'); END;
 """
 
 # --------------------------------------------------------------- catalog
@@ -127,7 +132,8 @@ def rank_candidates(latest: dict) -> list[dict]:
         ci = ho.get("ci95_ann_mean") or [None, None]
         rows.append({"hypothesis": k, "verdict": e.get("verdict"), "ci_low": ci[0], "sharpe": ho.get("sharpe"),
                      "t": ho.get("t_stat"), "t_needed": ho.get("t_needed_after_trials"), "n": ho.get("n"),
-                     "bh_sharpe": ((e.get("baselines") or {}).get("buy_hold") or {}).get("sharpe")})
+                     "bh_sharpe": ((e.get("baselines") or {}).get("buy_hold") or {}).get("sharpe"),
+                     "ex_low": (ho.get("excess_vs_bh_ci95_ann") or [None])[0], "mode": ho.get("mode", "legacy")})
     key = lambda r: (r["verdict"] == "supported", r["ci_low"] if r["ci_low"] is not None else -1e9,
                      r["sharpe"] if r["sharpe"] is not None else -1e9)
     return sorted(rows, key=key, reverse=True)
@@ -286,6 +292,7 @@ def dataset_from_bars(bars_by_symbol: dict, interval: str, source: str) -> dict:
     payload = {"t": [t.isoformat() for t in stamps], "c": closes}
     h = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
     return {"hash": h, "source": source, "interval": interval, "symbols": sorted(closes), "bars": len(stamps),
+            "t": payload["t"],
             "start": payload["t"][0] if stamps else None, "end": payload["t"][-1] if stamps else None, "gaps": gaps,
             "provenance": {"fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                            "closed_bars_only": True, "survivorship": "current listed majors only (biased)"},
@@ -313,14 +320,18 @@ class ExperimentResult:
 
 
 def run_experiment(hkey: str, ds: dict, seed: int = 7, fee_bps: float = 10, slip_bps: float = 5,
-                   n_folds: int = 4, holdout_frac: float = 0.2, prior_trials: int = 0) -> ExperimentResult:
+                   n_folds: int = 4, holdout_frac: float = 0.2, prior_trials: int = 0,
+                   hold_lo: int | None = None, mode: str = "confirmatory") -> ExperimentResult:
+    """mode="confirmatory" may issue a `supported` verdict; any other mode (holdout already
+    seen by this hypothesis family) is exploratory and can never be `supported`.
+    Use run_and_record() so the holdout-access ledger decides the mode."""
     h = HYP[hkey]
     if "crypto_daily" not in h.needs:
         return ExperimentResult(hkey, "unavailable", None, notes=h.falsify)
     data = ds["closes"]
     n = ds["bars"]
     cost = (fee_bps + slip_bps) / 1e4
-    hold_lo = int(n * (1 - holdout_frac))
+    hold_lo = int(n * (1 - holdout_frac)) if hold_lo is None else hold_lo
     warm = 120
     if hold_lo - warm < n_folds * 30:
         return ExperimentResult(hkey, "insufficient_data", None, notes=f"{n} bars")
@@ -344,10 +355,19 @@ def run_experiment(hkey: str, ds: dict, seed: int = 7, fee_bps: float = 10, slip
     r, t, e = gen(data, chosen, hold_lo, n, cost)
     hold = metrics(r, turnover=t, exposure=e)
     hold["ci95_ann_mean"] = bootstrap_ci(r, seed)
+    bh_r = buy_hold(data, hold_lo, n, cost)
+    k = min(len(r), len(bh_r))
+    excess = [a - b for a, b in zip(r[len(r) - k:], bh_r[len(bh_r) - k:])]
+    hold["excess_vs_bh_ci95_ann"] = bootstrap_ci(excess, seed)       # paired, same bars, block bootstrap
+    hold["excess_vs_bh_ann_mean"] = sum(excess) / k * 365 if k else 0.0
+    hold["mode"] = mode
+    hold["holdout_bars"] = [hold_lo, n]
+    hold["disclosure"] = ("daily returns are serially dependent: 10-bar block bootstrap; trial family = all lab "
+                          "hypotheses on this symbol set/interval")
     # multiple-testing: Bonferroni-adjusted t threshold for all trials so far (two-sided 5%)
     z_needed = _z_for_p(0.05 / max(1, trials))
     hold["t_needed_after_trials"] = z_needed
-    bh = metrics(buy_hold(data, hold_lo, n, cost))
+    bh = metrics(bh_r)
     base = {"cash": metrics([0.0] * max(2, n - hold_lo)), "buy_hold": bh}
     stress = {
         "fees_x2": metrics(gen(data, chosen, hold_lo, n, cost * 2)[0])["sharpe"],
@@ -356,9 +376,14 @@ def run_experiment(hkey: str, ds: dict, seed: int = 7, fee_bps: float = 10, slip
         "missing_5pct_bars": metrics(_missing(gen, data, chosen, hold_lo, n, cost, seed))["sharpe"],
     }
     ci_lo = hold["ci95_ann_mean"][0]
-    supported = (hold["sharpe"] > 0 and hold["sharpe"] > bh["sharpe"] and ci_lo == ci_lo and ci_lo > 0
-                 and abs(hold["t_stat"]) >= z_needed and stress["fees_x2"] > 0)
-    verdict = "supported" if supported else "not_supported"
+    ex_lo = hold["excess_vs_bh_ci95_ann"][0]
+    passes = (hold["sharpe"] > 0 and hold["sharpe"] > bh["sharpe"] and ci_lo == ci_lo and ci_lo > 0
+              and ex_lo == ex_lo and ex_lo > 0 and hold["t_stat"] >= z_needed and stress["fees_x2"] > 0)
+    hold["criteria_met"] = passes
+    if mode != "confirmatory":
+        verdict = "exploratory"       # holdout already seen by this family: never a fresh `supported`
+    else:
+        verdict = "supported" if passes else "not_supported"
     notes = "research only; not tradable under current permissions" if not h.tradable_now else ""
     return ExperimentResult(hkey, verdict, chosen, fold_rows, hold, base, stress, trials, notes)
 
@@ -410,5 +435,88 @@ def record(store, ds: dict, res: ExperimentResult, seed: int) -> int:
     return cur.lastrowid
 
 
-def prior_trials(store, hkey: str) -> int:
+def prior_trials(store, hkey: str | None = None) -> int:
+    """Trials so far; hkey=None counts the whole lab family (used for Bonferroni)."""
+    if hkey is None:
+        return store.one("SELECT COALESCE(SUM(json_array_length(grid)),0) FROM lab_experiment "
+                         "WHERE verdict NOT IN ('unavailable','insufficient_data')") or 0
     return store.one("SELECT COALESCE(SUM(json_array_length(grid)),0) FROM lab_experiment WHERE hypothesis=?", (hkey,)) or 0
+
+
+# --------------------------------------------------------------- holdout-access ledger
+
+def _family(ds: dict) -> tuple[str, str]:
+    return json.dumps(sorted(ds["symbols"])), ds["interval"]
+
+
+def backfill_legacy_access(store) -> int:
+    """Experiments recorded before the ledger existed: conservatively mark each dataset's
+    whole range as seen, so those periods can never give a fresh confirmatory verdict."""
+    n = 0
+    for row in store.q("SELECT DISTINCT e.dataset_hash h, d.symbols, d.interval, d.start, d.end FROM lab_experiment e "
+                       "JOIN lab_dataset d ON d.hash=e.dataset_hash WHERE e.verdict IN ('supported','not_supported') "
+                       "AND NOT EXISTS (SELECT 1 FROM lab_holdout_access a WHERE a.dataset_hash=e.dataset_hash)"):
+        b = "legacy:" + row["h"]
+        if store.one("SELECT COUNT(*) FROM lab_holdout_access WHERE batch=?", (b,)):
+            continue
+        store.exec("INSERT INTO lab_holdout_access(created,symbols,interval,seen_start,seen_end,hypothesis,batch,mode,"
+                   "experiment_id,dataset_hash) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                   (_now(), json.dumps(sorted(json.loads(row["symbols"]))), row["interval"], row["start"], row["end"],
+                    "*", b, "legacy", None, row["h"]))
+        n += 1
+    return n
+
+
+def holdout_plan(store, ds: dict, batch: str, holdout_frac: float = 0.2, min_fresh: int = 60,
+                 warm: int = 120, n_folds: int = 4) -> dict:
+    """Decide where the holdout starts and whether it is confirmatory.
+    - nothing seen yet for this family: standard last-20% holdout, confirmatory;
+    - seen before: confirmatory only on bars strictly after everything already seen
+      (a genuinely later period, >= min_fresh bars); otherwise exploratory.
+    Accesses from the same batch (one pre-planned run of the frozen catalog) do not count."""
+    syms, iv = _family(ds)
+    seen = store.one("SELECT MAX(seen_end) FROM lab_holdout_access WHERE symbols=? AND interval=? AND batch<>?",
+                     (syms, iv, batch))
+    n = ds["bars"]
+    std = int(n * (1 - holdout_frac))
+    if not seen:
+        return {"hold_lo": std, "mode": "confirmatory", "seen_until": None, "reason": "first look at this period"}
+    ts = ds.get("t")
+    if ts:
+        idx = next((i for i, t in enumerate(ts) if t > seen), n)
+        if n - idx >= min_fresh and idx - warm >= n_folds * 30:
+            return {"hold_lo": idx, "mode": "confirmatory", "seen_until": seen,
+                    "reason": f"fresh unseen period after {seen} ({n - idx} bars)"}
+    return {"hold_lo": std, "mode": "exploratory", "seen_until": seen,
+            "reason": f"holdout overlaps periods already evaluated (seen until {seen})"}
+
+
+def batch_family_trials(store) -> int:
+    """Bonferroni family for one batch: all earlier trials plus every grid point the
+    frozen catalog will try in this batch (order-independent)."""
+    return prior_trials(store) + sum(len(h.grid) for h in CATALOG if "crypto_daily" in h.needs)
+
+
+def run_and_record(store, ds: dict, hkey: str, seed: int, batch: str,
+                   family_trials: int | None = None) -> ExperimentResult:
+    """The only supported entry point for persisted research: ledger-gated holdout,
+    family-wide trial count, append-only records."""
+    backfill_legacy_access(store)
+    plan = holdout_plan(store, ds, batch)
+    base = (family_trials - len(HYP[hkey].grid)) if family_trials is not None else prior_trials(store)
+    res = run_experiment(hkey, ds, seed=seed, prior_trials=max(0, base), hold_lo=plan["hold_lo"],
+                         mode=plan["mode"])
+    res.notes = (res.notes + "; " if res.notes else "") + plan["reason"]
+    eid = record(store, ds, res, seed)
+    if res.verdict not in ("unavailable", "insufficient_data"):
+        ts = ds.get("t") or []
+        start = ts[plan["hold_lo"]] if plan["hold_lo"] < len(ts) else ds["start"]
+        syms, iv = _family(ds)
+        store.exec("INSERT INTO lab_holdout_access(created,symbols,interval,seen_start,seen_end,hypothesis,batch,mode,"
+                   "experiment_id,dataset_hash) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                   (_now(), syms, iv, start, ds["end"], hkey, batch, plan["mode"], eid, ds["hash"]))
+    return res
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")

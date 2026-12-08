@@ -259,9 +259,10 @@ def build_handlers(rt) -> dict:
         ds = lab.dataset_from_bars(bars, "1d", getattr(rt.binance, "host_used", None) or "binance-public")
         lab.save_dataset(rt.store, ds)
         out = {}
-        for h in lab.CATALOG:
-            res = lab.run_experiment(h.key, ds, seed=seed, prior_trials=lab.prior_trials(rt.store, h.key))
-            lab.record(rt.store, ds, res, seed)
+        batch = f"{ds['hash']}:{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}:{seed}"
+        fam = lab.batch_family_trials(rt.store)
+        for h in lab.CATALOG:                  # the frozen catalog is evaluated as one pre-planned batch
+            res = lab.run_and_record(rt.store, ds, h.key, seed, batch, family_trials=fam)
             out[h.key] = res.verdict
         return ok("research.run", {"dataset": ds["hash"], "bars": ds["bars"], "verdicts": out},
                   f"dataset {ds['hash']} ({ds['bars']} daily bars): " + ", ".join(f"{k}={v}" for k, v in out.items()))

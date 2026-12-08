@@ -65,3 +65,79 @@ def test_ledger_append_only_and_runtime_function(tmp_path):
     assert len(j["catalog"]) == len(lab.CATALOG) and j["experiments"] and j["datasets"]
     assert len(j["markets"]) == 6 and j["ranking"] and j["ranking"][0]["hypothesis"]
     rt.workforce.shutdown()
+
+
+# ---- #11 review: holdout reuse and paired benchmark evidence ----------------
+from titan.store.db import Store  # noqa: E402
+
+
+def _store(tmp_path):
+    s = Store(tmp_path / "lab.db")
+    s._c.executescript(lab.LAB_SCHEMA)
+    return s
+
+
+def _force_pass(monkeypatch):
+    """Make every criterion pass so only the holdout gate decides the verdict."""
+    real = lab.run_experiment
+
+    def fake(hkey, ds, **kw):
+        r = real(hkey, ds, **kw)
+        if r.verdict in ("unavailable", "insufficient_data"):
+            return r
+        r.holdout["criteria_met"] = True
+        r.verdict = "supported" if kw.get("mode", "confirmatory") == "confirmatory" else "exploratory"
+        return r
+    monkeypatch.setattr(lab, "run_experiment", fake)
+
+
+def test_repeat_runs_cannot_issue_fresh_supported(tmp_path, monkeypatch):
+    _force_pass(monkeypatch)
+    s, ds = _store(tmp_path), _ds()
+    lab.save_dataset(s, ds)
+    first = lab.run_and_record(s, ds, "ts_trend", seed=1, batch="b1")
+    assert first.verdict == "supported" and first.holdout["mode"] == "confirmatory"
+    # same batch (pre-planned catalog run) may evaluate other hypotheses on the same holdout
+    assert lab.run_and_record(s, ds, "xs_momentum", seed=1, batch="b1").verdict == "supported"
+    # a later batch with a changed seed is exploratory on the same period
+    again = lab.run_and_record(s, ds, "ts_trend", seed=99, batch="b2")
+    assert again.verdict == "exploratory" and again.holdout["mode"] == "exploratory"
+    # a different (revised) hypothesis in a later batch is also blocked
+    assert lab.run_and_record(s, ds, "ts_trend_volregime", seed=3, batch="b3").verdict == "exploratory"
+    # process restart: new Store object on the same file keeps the ledger
+    s2 = Store(tmp_path / "lab.db")
+    assert lab.run_and_record(s2, ds, "ts_trend", seed=5, batch="b4").verdict == "exploratory"
+    with pytest.raises(Exception):
+        s2.exec("DELETE FROM lab_holdout_access")
+
+
+def test_later_unseen_period_can_confirm(tmp_path, monkeypatch):
+    _force_pass(monkeypatch)
+    s = _store(tmp_path)
+    fb = daily(FakeBinance(), 700)
+    bars = {x: fb.klines(x, "1d") for x in ("BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT")}
+    old = lab.dataset_from_bars({k: v[:600] for k, v in bars.items()}, "1d", "fake")
+    old_t_end = old["end"]
+    lab.run_and_record(s, old, "ts_trend", seed=1, batch="b1")
+    new = lab.dataset_from_bars(bars, "1d", "fake")   # same series plus 100 later, unseen bars
+    plan = lab.holdout_plan(s, new, batch="b2")
+    assert plan["mode"] == "confirmatory" and new["t"][plan["hold_lo"]] > old_t_end
+    r = lab.run_and_record(s, new, "ts_trend", seed=1, batch="b2")
+    assert r.verdict == "supported" and r.holdout["holdout_bars"][0] == plan["hold_lo"]
+
+
+def test_legacy_experiments_are_backfilled_as_seen(tmp_path):
+    s, ds = _store(tmp_path), _ds()
+    lab.save_dataset(s, ds)
+    lab.record(s, ds, lab.run_experiment("ts_trend", ds, seed=1), 1)      # pre-ledger style record
+    assert lab.backfill_legacy_access(s) == 1 and lab.backfill_legacy_access(s) == 0
+    assert lab.holdout_plan(s, ds, batch="new")["mode"] == "exploratory"
+
+
+def test_paired_excess_ci_is_required(tmp_path):
+    ds = _ds()
+    r = lab.run_experiment("ts_trend", ds, seed=1)
+    lo, hi = r.holdout["excess_vs_bh_ci95_ann"]
+    assert lo <= hi and "disclosure" in r.holdout
+    if lo <= 0:
+        assert r.verdict != "supported"

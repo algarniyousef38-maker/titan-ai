@@ -29,6 +29,17 @@ anything. Live trading stays off; there is no endpoint or code path to turn it o
   positions of ~100 USDT on BTC/ETH/SOL/BNB, depth/partial-fill effects are negligible and not modelled; the
   research stress lab instead re-tests every strategy with fees x2/x3, a 1-bar delay and 5 % missing bars.
 
+## Research evidence rules (#11)
+
+- Every persisted experiment goes through `lab.run_and_record`: an append-only `lab_holdout_access` ledger records
+  which period each hypothesis family (symbol set + interval) has already evaluated.
+- One run of the frozen catalog is one pre-planned batch. A later run on an already-seen period is labelled
+  `exploratory` and can never be `supported`; confirmation needs a genuinely later, unseen period (>= 60 bars)
+  that starts after everything already seen. Pre-ledger experiments are back-filled as seen.
+- `supported` also needs a positive lower bound of the paired, block-bootstrapped (10-bar) CI of strategy minus
+  buy-and-hold returns on the same bars, and a one-sided t above the Bonferroni threshold for the whole family.
+- Research results never route to execution; auto-promotion stays disabled.
+
 ## Operations
 
 - Rotate the owner token: stop TITAN, run `python -m titan --rotate-token` in `backend`, then start again.
