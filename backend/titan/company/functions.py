@@ -29,6 +29,16 @@ def caps_values() -> dict:
             "max_age_s": dict(caps.MAX_AGE_S)}
 
 
+# Owner-approved values (TITAN AI brief). A legacy pin is migrated ONLY when the
+# values in force equal these; otherwise the mismatch stands and needs the owner.
+OWNER_APPROVED_CAPS = {
+    "planning_capital_sar": "5000", "options_max_sar": "100", "withdrawals": False, "transfers": False,
+    "live_default": False, "usd_sar_peg": "3.75",
+    "ceilings": {"daily_loss_limit_pct": "0.05", "max_drawdown_pct": "0.20", "risk_per_trade_pct": "0.02"},
+    "max_futures_leverage": "3", "max_age_s": {"max_quote_age_s": 60, "max_heartbeat_age_s": 120,
+                                               "max_reconciliation_age_s": 900}}
+
+
 def caps_fingerprint() -> str:
     """Hash of the hard-cap VALUES (not the source text, so comments/docstrings
     don't trip it). Any value change vs the pin engages the kill switch."""
@@ -190,7 +200,7 @@ def build_handlers(rt) -> dict:
             findings.append("a hard safety flag is not False")
         fp = caps_fingerprint()
         pinned = rt.store.get("caps_fingerprint")
-        if pinned is not None and not str(pinned).startswith("v2:"):
+        if pinned is not None and not str(pinned).startswith("v2:") and caps_values() == OWNER_APPROVED_CAPS:
             # legacy source-text pin (v0.2.0): cannot be compared with a value pin. Re-pin to the
             # values in force now and log it; an already engaged kill switch still needs the owner.
             rt.store.decision("caps_pin_migrated", "security", "re-pinned", {"old": pinned, "new": fp,

@@ -280,3 +280,11 @@ def test_caps_pin_ignores_docstrings_and_migrates_legacy(rt):
     rt.store.put("caps_fingerprint", "v2:0000000000000000")  # a real value change
     r = rt.workforce.run("security.audit", use_cache=False)
     assert r.data["findings"] and rt.state.kill_switch
+
+
+def test_legacy_pin_not_migrated_if_values_differ(rt, monkeypatch):
+    import titan.company.functions as F
+    rt.store.put("caps_fingerprint", "abcdef0123456789")
+    monkeypatch.setattr(F, "OWNER_APPROVED_CAPS", {"planning_capital_sar": "9999"})
+    r = rt.workforce.run("security.audit", use_cache=False)
+    assert r.data["findings"] and rt.state.kill_switch
