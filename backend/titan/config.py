@@ -2,7 +2,8 @@
 
 HARD CAPS are code constants. Configuration files can only tighten them,
 never loosen them. Changing a hard cap requires a code change, a version
-bump and a passing test suite (see docs/decisions/ADR-002-risk-engine.md).
+bump and a passing test suite (see docs/ARCHITECTURE.md §2.2 and
+docs/decisions/ADR-001-architecture-review.md).
 """
 from __future__ import annotations
 

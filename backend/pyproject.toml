@@ -1,6 +1,6 @@
 [project]
 name = "titan"
-version = "0.1.0"
+version = "0.2.0"
 description = "TITAN AI - multi-market research and risk-controlled trading OS (paper-first)"
 requires-python = ">=3.11"
 dependencies = [
@@ -9,8 +9,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-api = ["fastapi>=0.115", "uvicorn>=0.30", "pydantic>=2.7", "psycopg[binary]>=3.2", "redis>=5"]
-dev = ["pytest>=8"]
+api = ["fastapi>=0.115", "uvicorn>=0.30", "pydantic>=2.7"]
+pg = ["psycopg[binary]>=3.2", "redis>=5"]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+# Explicit discovery: the runtime folder backend/data (created on first start)
+# otherwise makes setuptools refuse the flat layout on reinstall.
+[tool.setuptools.packages.find]
+include = ["titan*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
