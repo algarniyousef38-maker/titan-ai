@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>TITAN CAPITAL AI</title>
+<script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
 <style>
 :root{--bg:#0b0f17;--panel:#121826;--panel2:#18203a;--line:#243049;--text:#e6ebf5;--mute:#8a96b0;--acc:#4f8cff;
 --ok:#2fbf71;--warn:#e7b43a;--bad:#ef4d5a;--gold:#d8b45a}
@@ -86,7 +87,16 @@ svg text{fill:var(--mute);font-size:10px}
 @media (prefers-reduced-motion:reduce){.worker.live{animation:none}}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin-top:8px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:4px;vertical-align:middle}
-@media (max-width:600px){.big{font-size:20px}main{padding:10px}}
+.hq3wrap{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#a9c3dc;height:min(74vh,780px);min-height:380px}
+.hq3host{position:absolute;inset:0;outline:none}.hq3host:focus-visible{box-shadow:inset 0 0 0 3px var(--acc)}
+.hq3host canvas{display:block;width:100%;height:100%;touch-action:none}
+.hq3views{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.hq3views .btn.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.hq3outer{position:relative}.hq3ov{position:absolute;inset-inline-start:10px;top:10px;max-width:min(360px,60%);background:#0d1320d9;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;color:#dfe6f3;pointer-events:none}
+.hq3ov b{color:#fff}.hq3ov i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-inline-end:4px;vertical-align:middle}
+.hq3load{position:absolute;inset-inline-end:10px;bottom:10px;background:#0d1320d9;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:12px;color:#dfe6f3}
+.hq3list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.hq3list button{font-size:12px}
+.hq3hint{font-size:12px;color:var(--mute);margin-top:6px}
+@media (max-width:600px){.big{font-size:20px}main{padding:10px}.hq3ov{position:static;max-width:none;margin-top:8px;pointer-events:auto}.hq3wrap{height:62vh;min-height:320px}}
 </style>
 </head>
 <body>
@@ -137,7 +147,20 @@ const T={
  caps:"الحدود المعتمدة",planning:"رأس المال المخطط",options:"سقف الأوبشن",alloc:"المخصص الورقي",withdraw:"السحب والتحويل",
  forbidden:"ممنوع",research:"مختبر الأبحاث",hyp:"الفرضية",verdict:"النتيجة",holdout:"بيانات الاختبار المحجوزة",runlab:"تشغيل التجارب الآن",lab_note:"بحث فقط: لا تُرسل أي إشارة من المختبر إلى التنفيذ. النتائج على بيانات سابقة ولا تضمن أداءً مستقبليًا.",evidence:"الأدلة التشغيلية",venue:"جهة التنفيذ",recon:"المطابقة",unknown:"أوامر مجهولة النتيجة",
  datasrc:"مصدر البيانات",fn_ok:"وظائف تعمل",fn_blocked:"وظائف محجوبة",fn_none:"لم تعمل بعد",
- polled:"الوقف والهدف يُفحصان كل دورة (ليسا أوامر قائمة لدى الوسيط). الأرباح محاكاة بعد خصم رسوم مقدّرة.",cmds:"الأوامر والوكلاء",runner:"المشغّل المحلي",healthy:"يعمل",unhealthy:"متوقف أو لا يستجيب",notcfg:"غير مهيأ — المشغّل لم يُثبَّت على هذا الجهاز (scripts\install-runner.ps1)",mode:"الوضع",lastpoll:"آخر فحص",nextpoll:"الفحص التالي",curjob:"المهمة الحالية",phase:"آخر مرحلة مكتملة",events:"سجل الأحداث",logtail:"آخر سطور السجل",cmd:"الأمر",prio:"الأولوية",kind:"النوع",attempt:"المحاولة",runnerid:"المنفّذ",tests_t:"الاختبارات",updated:"آخر تحديث",owner_only:"للمالك فقط",never:"ممنوع دائمًا",perm:"الصلاحية",dept:"الإدارة",report:"تقرير الإدارة التنفيذية"},
+ polled:"الوقف والهدف يُفحصان كل دورة (ليسا أوامر قائمة لدى الوسيط). الأرباح محاكاة بعد خصم رسوم مقدّرة.",owner_only:"للمالك فقط",never:"ممنوع دائمًا",perm:"الصلاحية",dept:"الإدارة",report:"تقرير الإدارة التنفيذية",
+ hq3_3d:"ثلاثي الأبعاد",hq3_2d:"ثنائي الأبعاد",hq3_exterior:"المبنى من الخارج",hq3_lobby:"اللوبي والاستقبال",hq3_hall:"قاعة هيئة المراجعة الخماسية",
+ hq3_floor:"الطابق",hq3_floor_g:"الطابق الأرضي",hq3_directory:"دليل المبنى",hq3_session:"الجلسة",hq3_feed:"البيانات",
+ hq3_s_open:"مفتوحة",hq3_s_closed:"مغلقة",hq3_s_calendar_incomplete:"تقويم العطل غير مكتمل (غير قابل للتداول)",
+ hq3_f_ok:"تعمل",hq3_f_stale:"متأخرة (انقطاع)",hq3_f_error:"انقطاع البيانات",hq3_f_no_data_yet:"لم تصل بيانات بعد",hq3_f_delayed_eod:"إغلاق يومي متأخر",hq3_f_not_configured:"غير مهيأ",
+ hq3_m_open:"السوق مفتوح",hq3_m_closed:"السوق مغلق",hq3_m_data_outage:"انقطاع البيانات",hq3_m_not_configured:"الاتصال غير مهيأ",
+ hq3_no_review:"لا توجد مراجعة مسجلة بعد",hq3_no_review_s:"تظهر الهيئة هنا فقط عند وجود قرار مسجل",hq3_last_review:"آخر مراجعة",hq3_approved:"معتمد",hq3_rejected:"مرفوض",
+ hq3_yes:"موافقة",hq3_no:"اعتراض",hq3_vote_yes:"موافقة",hq3_vote_no:"اعتراض",hq3_empty_seat:"مقعد شاغر",hq3_more_ev:"طلب أدلة إضافية",
+ hq3_more_ev_na:"غير مهيأ في النظام (الهيئة تسجل موافقة/اعتراض فقط)",hq3_lens:"زاوية المراجعة",hq3_notes:"المبررات",hq3_veto:"حق نقض",hq3_reviewers:"المراجعون (كُشفوا بعد القرار)",
+ hq3_proposal:"المقترح",hq3_source:"مصدر البيانات",hq3_updated:"آخر تحديث",hq3_agent:"وكيل",hq3_running:"يعمل الآن",hq3_recent:"أنهى مهمة",hq3_function:"الوظيفة",
+ hq3_people:"الشخصيات = وكلاء سجّلوا مهمة خلال آخر {m} دقيقة فقط",hq3_loading:"تحميل الشخصيات",hq3_ready:"الشخصيات جاهزة",hq3_err:"تعذر تحميل الشخصيات",
+ hq3_keys:"لوحة المفاتيح: 0 اللوبي · 1-4 الطوابق · E الخارج · R قاعة المراجعة · الأسهم للدوران · Esc رجوع",hq3_reduce:"تقليل الحركة",
+ hq3_nowebgl:"المتصفح لا يدعم WebGL — عرض ثنائي الأبعاد",hq3_offices:"مكاتب هذا الطابق",hq3_blockers:"الأخطاء والعوائق",hq3_market:"السوق المرتبط",
+ hq3_note:"المبنى والأثاث توضيحيان. الإضاءة والحالة من بيانات مُقاسة؛ الأسواق من التقويم المعتمد؛ لا يظهر أي شخص إلا لوكيل سجّل نشاطًا فعليًا.",cmds:"الأوامر والوكلاء",runner:"المشغّل المحلي",healthy:"يعمل",unhealthy:"متوقف أو لا يستجيب",notcfg:"غير مهيأ — المشغّل لم يُثبَّت على هذا الجهاز (scripts\install-runner.ps1)",mode:"الوضع",lastpoll:"آخر فحص",nextpoll:"الفحص التالي",curjob:"المهمة الحالية",phase:"آخر مرحلة مكتملة",events:"سجل الأحداث",logtail:"آخر سطور السجل",cmd:"الأمر",prio:"الأولوية",kind:"النوع",attempt:"المحاولة",runnerid:"المنفّذ",tests_t:"الاختبارات",updated:"آخر تحديث"},
  en:{overview:"Overview",org:"Org chart",markets:"Markets",positions:"Trades & positions",strategies:"Strategies",
  resources:"Resources & tokens",log:"Decisions & errors",notif:"Notifications",perms:"Permissions",kill:"⛔ EMERGENCY STOP",
  killed:"⛔ STOP ENGAGED — release",logout:"Log out",login_t:"Owner login",login_s:"Enter the owner token shown in the launcher window on your PC.",
@@ -160,7 +183,20 @@ const T={
  caps:"Approved caps",planning:"Planning capital",options:"Options cap",alloc:"Paper allocation",withdraw:"Withdrawals & transfers",
  forbidden:"blocked",research:"Research lab",hyp:"Hypothesis",verdict:"Verdict",holdout:"Untouched holdout",runlab:"Run experiments now",lab_note:"Research only: no lab signal is routed to execution. Results are historical and do not guarantee future performance.",evidence:"Operational evidence",venue:"Execution venue",recon:"Reconciliation",unknown:"unknown orders",
  datasrc:"Market data",fn_ok:"Functions working",fn_blocked:"Functions blocked",fn_none:"Not run yet",
- polled:"Stops/targets are polled each cycle (not resting broker orders). P&L is simulated, net of modelled fees.",cmds:"Commands & agents",runner:"Local runner",healthy:"running",unhealthy:"stopped or not responding",notcfg:"not configured — runner not installed on this PC (scripts\install-runner.ps1)",mode:"Mode",lastpoll:"Last poll",nextpoll:"Next poll",curjob:"Current job",phase:"Last completed phase",events:"Events",logtail:"Log tail",cmd:"Command",prio:"Priority",kind:"Kind",attempt:"Attempt",runnerid:"Runner",tests_t:"Tests",updated:"Updated",owner_only:"Owner only",never:"Never allowed",perm:"Permission",dept:"Department",report:"Executive Office report"}};
+ polled:"Stops/targets are polled each cycle (not resting broker orders). P&L is simulated, net of modelled fees.",owner_only:"Owner only",never:"Never allowed",perm:"Permission",dept:"Department",report:"Executive Office report",
+ hq3_3d:"3D",hq3_2d:"2D",hq3_exterior:"Exterior",hq3_lobby:"Lobby & reception",hq3_hall:"Five-reviewer board hall",
+ hq3_floor:"Floor",hq3_floor_g:"Ground floor",hq3_directory:"Building directory",hq3_session:"Session",hq3_feed:"Data",
+ hq3_s_open:"open",hq3_s_closed:"closed",hq3_s_calendar_incomplete:"holiday calendar incomplete (not tradable)",
+ hq3_f_ok:"ok",hq3_f_stale:"stale (outage)",hq3_f_error:"data outage",hq3_f_no_data_yet:"no data yet",hq3_f_delayed_eod:"delayed end-of-day",hq3_f_not_configured:"not configured",
+ hq3_m_open:"Market open",hq3_m_closed:"Market closed",hq3_m_data_outage:"Data outage",hq3_m_not_configured:"Connection not configured",
+ hq3_no_review:"No review recorded yet",hq3_no_review_s:"The board appears only when a decision is recorded",hq3_last_review:"Last review",hq3_approved:"Approved",hq3_rejected:"Rejected",
+ hq3_yes:"approve",hq3_no:"object",hq3_vote_yes:"Approve",hq3_vote_no:"Object",hq3_empty_seat:"Empty seat",hq3_more_ev:"Request more evidence",
+ hq3_more_ev_na:"not configured (the board records approve/reject only)",hq3_lens:"Lens",hq3_notes:"Reasons",hq3_veto:"veto",hq3_reviewers:"Reviewers (revealed after the decision)",
+ hq3_proposal:"Proposal",hq3_source:"Data source",hq3_updated:"Last update",hq3_agent:"Agent",hq3_running:"running now",hq3_recent:"finished a task",hq3_function:"Function",
+ hq3_people:"Figures = agents that logged a task in the last {m} minutes only",hq3_loading:"Loading figures",hq3_ready:"Figures ready",hq3_err:"Could not load figures",
+ hq3_keys:"Keys: 0 lobby · 1-4 floors · E exterior · R review hall · arrows orbit · Esc back",hq3_reduce:"Reduce motion",
+ hq3_nowebgl:"WebGL not available — showing 2D",hq3_offices:"Offices on this floor",hq3_blockers:"Errors & blockers",hq3_market:"Linked market",
+ hq3_note:"Building and furniture are illustrative. Lights and status come from measured data; markets from the approved calendar; a person appears only for an agent with recorded activity.",cmds:"Commands & agents",runner:"Local runner",healthy:"running",unhealthy:"stopped or not responding",notcfg:"not configured — runner not installed on this PC (scripts\install-runner.ps1)",mode:"Mode",lastpoll:"Last poll",nextpoll:"Next poll",curjob:"Current job",phase:"Last completed phase",events:"Events",logtail:"Log tail",cmd:"Command",prio:"Priority",kind:"Kind",attempt:"Attempt",runnerid:"Runner",tests_t:"Tests",updated:"Updated"}};
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},
  del(k){try{localStorage.removeItem(k)}catch(e){}}};
 // v2 preference: Arabic by default. The legacy "lang" key (which could pin English forever) is dropped once;
@@ -204,11 +240,12 @@ $("#killBtn").onclick=async()=>{
 async function load(){
  try{
   D.ov=await api("/api/overview");
+  if(TAB==="hq"&&HQM==="3d"){[D.org,D.hq]=await Promise.all([api("/api/org"),api("/api/hq")])}
   const need={hq:["/api/org","org"],org:["/api/departments","dept"],markets:["/api/markets","mk"],positions:["/api/positions","pos"],
    strategies:["/api/strategies","st"],research:["/api/research","rs"],resources:["/api/resources","res"],log:["/api/log","log"],notif:["/api/notifications","nt"],
    perms:["/api/permissions","pm"],cmds:["/api/runner","rn"]}[TAB];
   if(TAB==="overview"){[D.eq,D.dept,D.rep,D.pos]=await Promise.all([api("/api/equity"),api("/api/departments"),api("/api/report"),api("/api/positions")])}
-  else if(need) D[need[1]]=await api(need[0]);
+  else if(need&&!(TAB==="hq"&&HQM==="3d")) D[need[1]]=await api(need[0]);
   if(TAB==="perms") D.dept=await api("/api/departments");
   render();
  }catch(e){if(e.message!=="401")console.error(e)}
@@ -262,7 +299,7 @@ function render(){header();const a=$("#app");if(!D.ov){return}
   <div class="card" style="margin-top:12px"><h3>${t("report")}</h3>${D.rep?.summary_llm?.text?`<p>${esc(D.rep.summary_llm.text)}</p>`:""}
   <pre class="mono" style="white-space:pre-wrap;margin:0;font-size:12px">${esc(JSON.stringify({...D.rep,summary_llm:undefined,agents:undefined},null,1))}</pre></div>`;
  }
- if(TAB==="hq"&&D.org){h+=hqView(D.org)}
+ if(TAB==="hq"&&D.org){h+=hqModeBar()+(HQM==="3d"?hq3View():hqView(D.org))}
  if(TAB==="org"){const ds=D.dept||[];const mx=Math.max(1,...ds.map(d=>d.tasks));
   h+=`<div class="org-top"><div class="node owner">👑 ${t("chairman")}</div><div class="vline"></div>
   <p class="sub" style="max-width:720px;text-align:center;margin:0">${t("owner_note")}</p></div><div class="depts">`+
@@ -332,6 +369,7 @@ function render(){header();const a=$("#app");if(!D.ov){return}
   ${D.dept.map(d=>`<tr><td>${esc(L==="ar"?d.ar:d.en)}</td>${ks.map(k=>`<td>${D.pm.matrix[d.key].includes(k)?"✓":""}</td>`).join("")}</tr>`).join("")}</table></div>
   <div class="grid g2" style="margin-top:12px"><div class="card"><h3>${t("owner_only")}</h3>${D.pm.owner_only.map(x=>`<span class="tag">${esc(x)}</span>`).join("")}</div>
   <div class="card"><h3>${t("never")}</h3>${D.pm.never.map(x=>`<span class="tag neg">${esc(x)}</span>`).join("")}</div></div>`}
+ const keep3=!!(HQ3.host&&HQ3.host.contains(document.activeElement));
  if(TAB==="cmds"&&D.rn){const x=D.rn;
   if(!x.configured){h+=`<div class="card"><h3>${t("runner")}</h3><p class="warn">${t("notcfg")}</p></div>`}else{
   const q=x.queue||{},c=q.counts||{},j=x.job,sc={done:"pos",failed:"neg",blocked:"warn",refused:"neg","in-progress":"warn"};
@@ -349,8 +387,9 @@ function render(){header();const a=$("#app");if(!D.ov){return}
   <div class="card"><h3>${t("events")}</h3><table>${(x.events||[]).slice().reverse().slice(0,25).map(e=>`<tr><td>${ftime(e.ts)}</td><td class="mono">${esc(e.key)}</td><td class="${e.level==="error"?"neg":e.level==="warn"?"warn":""}">${esc(e.msg)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div></div>
   <div class="card" style="margin-top:12px"><h3>${t("logtail")}</h3><pre class="mono" style="white-space:pre-wrap;margin:0;font-size:12px;direction:ltr">${esc((x.log_tail||[]).join("\n"))}</pre></div>`}}
  a.innerHTML=h;
+ if(keep3&&TAB==="hq"&&HQM==="3d"){const sl=$("#hq3slot");if(sl){sl.appendChild(HQ3.host);HQ3.host.focus({preventScroll:true})}}
  a.querySelectorAll(".dept").forEach(el=>el.onclick=()=>openDept(el.dataset.k));
- if(TAB==="hq")wireHQ();
+ if(TAB==="hq"){wireHQMode();HQM==="3d"?wireHQ3():wireHQ()}else if(HQ3.api)HQ3.api.stop();
  const rl=document.getElementById("runLab");if(rl)rl.onclick=async()=>{rl.disabled=true;await api("/api/research/run",{method:"POST"});setTimeout(load,4000)};
 }
 
@@ -373,17 +412,86 @@ async function openDept(k){
  <tr><td>${t("queued")}</td><td>${U(x?.queued)}</td></tr>
  <tr><td>${t("tasks")} / ${t("errors")}</td><td>${num(d.tasks,0)} / ${num(d.errors,0)}</td></tr>
  <tr><td>${t("lastact")}</td><td>${d.last_ts?ftime(d.last_ts)+" · "+esc((d.last_summary||"").slice(0,160)):U(null)}</td></tr>
+ ${(()=>{const u=D.hq?.units?.[k];const mk=u?.market?D.hq.markets[u.market]:null;return mk?`<tr><td>${t("hq3_market")}</td><td>${esc(u.market)} · ${t("hq3_m_"+mk.state)} · ${t("hq3_session")}: ${t("hq3_s_"+mk.session)} · ${t("hq3_feed")}: ${t("hq3_f_"+mk.feed)}${mk.error?` <span class="sub">(${esc(mk.error)})</span>`:""}</td></tr>`:""})()}
  <tr><td>${t("functions")}</td><td class="mono">${x?esc(x.functions.join(", ")):U(null)}</td></tr>
  <tr><td>${t("models")}</td><td>${x&&x.models_verified.length?x.models_verified.map(m=>`<span class="tag mono">${esc(m.tier)}:${esc(m.model||"-")} ×${m.calls}</span>`).join(""):(L==="ar"?"خوارزميات فقط (بدون نموذج لغوي مسجل)":"algorithms only (no LLM call recorded)")}</td></tr>
  </table>
  <p><b>${t("roles")}:</b> ${d.roles.map(r=>`<span class="tag">${esc(L==="ar"?r.ar:r.en)} · ${num(r.headcount,0)} · <span class="mono">${r.function}</span></span>`).join("")}</p>
  <p><b>${t("auth")}:</b> ${d.authorities.map(a=>`<span class="tag">${esc(a)}</span>`).join("")}</p>
  <p><b>${t("kpis")}:</b> ${d.kpis.map(a=>`<span class="tag">${esc(a)}: ${t("unavailable")}</span>`).join("")}</p>
+ <h3>${t("hq3_blockers")}</h3><table>${(x?.recent_tasks||[]).filter(r=>r.status==="error"||r.status==="blocked").map(r=>`<tr><td>${ftime(r.ts)}</td><td class="mono">${esc(r.agent_code)}</td><td class="${r.status==="error"?"neg":"warn"}">${esc(r.status)}: ${esc(r.summary)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table>
  <h3>${t("decisions")}</h3><table>${(x?.decisions||[]).map(r=>`<tr><td>${ftime(r.ts)}</td><td class="mono">${esc(r.kind)}</td><td>${esc(r.subject)}</td><td>${esc(r.outcome)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table>
  <h3>${t("recent")}</h3><table>${(x?.recent_tasks||[]).map(r=>`<tr><td>${ftime(r.ts)}</td><td class="mono">${esc(r.agent_code)}</td><td><span class="dot ${esc(r.status)}"></span>${esc(r.summary)}</td><td>${r.ms}ms</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table>
- <h3>${t("agents")}</h3><table><tr><th>ID</th><th>role</th><th>${t("tasks")}</th><th>err</th><th>${t("time")}</th></tr>${(x?.agents||[]).map(a=>`<tr><td class="mono">${esc(a.code)}</td><td>${esc(a.role)}</td><td>${a.tasks_done}</td><td>${a.errors}</td><td>${ftime(a.last_active)}</td></tr>`).join("")}</table>`;
+ <h3>${t("agents")}</h3><table><tr><th>ID</th><th>role</th><th>${t("tasks")}</th><th>err</th><th>${t("time")}</th></tr>${(x?.agents||[]).map(a=>`<tr><td class="mono">${esc(a.code)}</td><td>${esc(a.role)}</td><td>${a.tasks_done}</td><td>${a.errors}</td><td>${ftime(a.last_active)}</td></tr>`).join("")}</table>
+ <p class="sub">${t("hq3_source")}: /api/departments/${esc(k)}/agents · task_log · decisions — ${t("hq3_updated")}: ${ftime(new Date().toISOString())}</p>`;
  $("#dClose").onclick=()=>$("#drawer").classList.remove("open");
  $("#drawer").classList.add("open");$("#dClose").focus()}
+
+// ---------------------------------------------------------------- virtual HQ 3D (Three.js; static/hq3d/hq3d.js)
+const HQ3={api:null,host:null,loading:null,assets:null,view:"exterior",failed:false};
+const HAS_GL=(()=>{try{const c=document.createElement("canvas");return !!(c.getContext("webgl2")||c.getContext("webgl"))}catch(e){return false}})();
+let HQM=(()=>{const v=store.get("titan.hqmode");return !HAS_GL?"2d":(v==="2d"?"2d":"3d")})();
+let REDUCED=store.get("titan.reduced")==="1"||(store.get("titan.reduced")===null&&window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches);
+function hqModeBar(){return `<div class="hqbar"><span class="seg" role="group" aria-label="${t("hq")}"><button id="hqm3" class="${HQM==="3d"?"on":""}" aria-pressed="${HQM==="3d"}" ${HAS_GL?"":"disabled"}>${t("hq3_3d")}</button><button id="hqm2" class="${HQM==="2d"?"on":""}" aria-pressed="${HQM==="2d"}">${t("hq3_2d")}</button></span>
+ ${HQM==="3d"?`<label class="sub"><input type="checkbox" id="hq3rm" style="width:auto" ${REDUCED?"checked":""}> ${t("hq3_reduce")}</label>`:""}${HAS_GL?"":`<span class="warn sub">${t("hq3_nowebgl")}</span>`}</div>`}
+function wireHQMode(){const a=$("#hqm3"),b=$("#hqm2");if(a)a.onclick=()=>{HQM="3d";store.set("titan.hqmode","3d");load()};
+ if(b)b.onclick=()=>{HQM="2d";store.set("titan.hqmode","2d");if(HQ3.api)HQ3.api.stop();load()};
+ const r=$("#hq3rm");if(r)r.onchange=()=>{REDUCED=r.checked;store.set("titan.reduced",REDUCED?"1":"0");HQ3.api&&HQ3.api.setReducedMotion(REDUCED)}}
+const HQ3_VIEWS=()=>[["exterior",t("hq3_exterior")],["lobby",t("hq3_lobby")],["hall",t("hq3_hall")],...[4,3,2,1].map(n=>["floor"+n,`${t("hq3_floor")} ${n}`])];
+function hq3View(){const H=D.hq;if(!H)return `<p class="sub">…</p>`;
+ const v=HQ3.view,fl=v.startsWith("floor")?+v.slice(5):v.startsWith("unit:")?(H.floors.find(f=>f.units.includes(v.slice(5)))||{}).floor:null;
+ const units=fl?H.floors.find(f=>f.floor===fl).units.map(k=>H.units[k]):[];
+ const mk=Object.entries(H.markets).map(([k,m])=>`<div><i style="background:${{open:"#2fbf71",closed:"#6b7690",data_outage:"#e7b43a",not_configured:"#8a6bd6"}[m.state]}"></i><b>${esc(k)}</b>: ${t("hq3_m_"+m.state)}</div>`).join("");
+ const nPeople=Object.values(H.units).reduce((s,u)=>s+(u.recent_agents||[]).length,0);
+ return `<div class="hq3views" role="toolbar" aria-label="${t("hq")}">${HQ3_VIEWS().map(([k,l])=>`<button class="btn ${v===k?"on":""}" data-v="${k}" aria-pressed="${v===k}">${esc(l)}</button>`).join("")}</div>
+ <div class="hq3outer"><div class="hq3wrap"><div id="hq3slot" style="position:absolute;inset:0"></div>
+  <div class="hq3load" id="hq3load">${hq3LoadText()}</div></div>
+  <div class="hq3ov" aria-live="polite"><div><b>${esc(fl?`${t("hq3_floor")} ${fl} — ${L==="ar"?H.floors.find(f=>f.floor===fl).ar:H.floors.find(f=>f.floor===fl).en}`:(HQ3_VIEWS().find(x=>x[0]===v)||[0,""])[1])}</b></div>
+  ${mk}<div style="margin-top:4px">${t("hq3_people").replace("{m}",H.recent_window_min)} (${nPeople})</div>
+  <div>${t("hq3_last_review")}: ${H.review?`${esc(H.review.subject)} · ${H.review.approved?t("hq3_approved"):t("hq3_rejected")} · ${ftime(H.review.ts)}`:t("hq3_no_review")}</div></div></div>
+ ${units.length?`<div class="hq3list" role="list" aria-label="${t("hq3_offices")}">${units.map(u=>`<button class="btn" role="listitem" data-u="${esc(u.key)}"><span class="dot ${u.state==="running"?"live":u.state==="idle"?"ok":esc(u.state)}"></span>#${u.num} ${esc(L==="ar"?u.ar:u.en)} · ${(u.recent_agents||[]).length}</button>`).join("")}</div>`:""}
+ <p class="hq3hint">${t("hq3_keys")}</p><p class="sub">${t("hq3_note")} · ${t("hq3_updated")}: ${ftime(H.generated_at)} · ${t("hq3_source")}: /api/hq</p>`}
+function hq3LoadText(){const a=HQ3.assets;if(HQ3.failed)return `<span class="warn">${t("hq3_err")}</span>`;if(!a||!a.total)return "";
+ return a.status==="error"?`<span class="warn">${t("hq3_err")}</span>`:a.status==="ready"?`${t("hq3_ready")} ✓`:`${t("hq3_loading")} ${a.loaded}/${a.total}`}
+async function wireHQ3(){const slot=$("#hq3slot");if(!slot)return;
+ document.querySelectorAll(".hq3views button").forEach(b=>b.onclick=()=>hq3Go(b.dataset.v));
+ document.querySelectorAll(".hq3list button").forEach(b=>b.onclick=()=>{hq3Go("unit:"+b.dataset.u);openDept(b.dataset.u)});
+ if(!HQ3.host){HQ3.host=document.createElement("div");HQ3.host.className="hq3host";HQ3.host.tabIndex=0;HQ3.host.setAttribute("role","application");
+  HQ3.host.addEventListener("keydown",hq3Keys)}
+ HQ3.host.setAttribute("aria-label",t("hq")+" — "+t("hq3_keys"));
+ slot.appendChild(HQ3.host);
+ try{
+  if(!HQ3.api){HQ3.loading=HQ3.loading||import("/static/hq3d/hq3d.js?v=2");const m=await HQ3.loading;
+   if(!HQ3.api)HQ3.api=m.createHQ(HQ3.host,{lang:L,t,reducedMotion:REDUCED,onUnit:k=>openDept(k),onAgent:hq3Agent,onReview:hq3Review,
+    onView:v=>{if(HQ3.view!==v){HQ3.view=v;hq3SyncBar()}},onAssets:a=>{HQ3.assets=a;const e=$("#hq3load");if(e)e.innerHTML=hq3LoadText()}});
+   HQ3.api.setView(HQ3.view)}
+  HQ3.api.setLang(L);HQ3.api.update(D.hq);HQ3.api.start();window.__hq3=HQ3.api;
+ }catch(e){console.error(e);HQ3.failed=true;const el=$("#hq3load");if(el)el.innerHTML=hq3LoadText()}}
+function hq3SyncBar(){document.querySelectorAll(".hq3views button").forEach(b=>{const on=b.dataset.v===HQ3.view;b.classList.toggle("on",on);b.setAttribute("aria-pressed",on)})}
+function hq3Go(v){HQ3.view=v;if(HQ3.api)HQ3.api.setView(v);render()}
+function hq3Keys(e){const k=e.key.toLowerCase();const map={"0":"lobby","1":"floor1","2":"floor2","3":"floor3","4":"floor4",e:"exterior",r:"hall"};
+ if(map[k]){e.preventDefault();hq3Go(map[k]);HQ3.host.focus()}
+ else if(k==="escape"&&HQ3.view!=="exterior"){e.preventDefault();const v=HQ3.view;hq3Go(v.startsWith("unit:")?"floor"+(D.hq.floors.find(f=>f.units.includes(v.slice(5)))||{floor:1}).floor:"exterior");HQ3.host.focus()}}
+function hq3Agent(m){const a=m.a||{},u=D.hq?.units?.[m.unit]||{};
+ $("#drawerIn").innerHTML=`<button class="btn" id="dClose" aria-label="close">✕</button><h2>${t("hq3_agent")} <span class="mono">${esc(m.code)}</span></h2>
+ <table><tr><td>${t("dept")}</td><td>#${u.num} ${esc(L==="ar"?u.ar:u.en)}</td></tr>
+ <tr><td>${t("state")}</td><td>${a.running?`<span class="dot live"></span>${t("hq3_running")}`:`<span class="dot ok"></span>${t("hq3_recent")} · ${ftime(a.ts)}`}</td></tr>
+ <tr><td>${t("hq3_function")}</td><td class="mono">${esc(a.function)}</td></tr><tr><td>${t("status")}</td><td>${esc(a.status||t("unavailable"))}</td></tr>
+ <tr><td>${t("lastact")}</td><td>${a.summary?esc(a.summary):`<span class="warn">${t("unavailable")}</span>`}</td></tr></table>
+ <p><button class="btn" id="dUnit">${t("dept")}: ${esc(L==="ar"?u.ar:u.en)}</button></p>
+ <p class="sub">${t("hq3_source")}: task_log (${t("hq3_people").replace("{m}",D.hq.recent_window_min)}) — ${t("hq3_updated")}: ${ftime(D.hq.generated_at)}</p>`;
+ $("#dClose").onclick=()=>$("#drawer").classList.remove("open");$("#dUnit").onclick=()=>openDept(m.unit);$("#drawer").classList.add("open");$("#dClose").focus()}
+function hq3Review(rv,seat){
+ const body=!rv?`<p class="warn">${t("hq3_no_review")}</p><p class="sub">${t("hq3_no_review_s")}</p>`:`
+ <table><tr><td>${t("hq3_last_review")}</td><td><b>${esc(rv.subject)}</b> · ${ftime(rv.ts)}</td></tr>
+ <tr><td>${t("verdict")}</td><td class="${rv.approved?"pos":"neg"}"><b>${rv.approved?t("hq3_approved"):t("hq3_rejected")}</b> · ${t("hq3_yes")} ${rv.yes} / ${t("hq3_no")} ${rv.no}${rv.vetoes.length?` · ${t("hq3_veto")}: ${esc(rv.vetoes.join(", "))}`:""}</td></tr>
+ <tr><td>${t("hq3_more_ev")}</td><td class="sub">${t("hq3_more_ev_na")}</td></tr>
+ <tr><td>${t("hq3_proposal")}</td><td class="mono">${esc(Object.entries(rv.proposal||{}).map(([k,v])=>k+"="+(typeof v==="number"?v.toFixed(4):v)).join(" "))}</td></tr></table>
+ <h3>${t("hq3_hall")}</h3><table><tr><th></th><th>${t("hq3_lens")}</th><th>${t("verdict")}</th><th>${t("hq3_notes")}</th></tr>
+ ${rv.seats.map(s=>`<tr style="${seat&&seat.slot===s.slot?"outline:2px solid var(--acc)":""}"><td><b>${esc(s.slot)}</b></td><td class="mono">${esc(s.lens)}${s.veto_lens?` <span class="tag">${t("hq3_veto")}</span>`:""}</td><td class="${s.approve?"pos":"neg"}">${s.approve?t("hq3_vote_yes"):t("hq3_vote_no")}</td><td class="sub">${esc(s.notes.join("؛ "))}</td></tr>`).join("")}</table>
+ <p><b>${t("hq3_reviewers")}:</b> ${Object.entries(rv.reviewers||{}).map(([l,a])=>`<span class="tag mono">${esc(l)}: ${esc(a)}</span>`).join("")||t("unavailable")}</p>`;
+ $("#drawerIn").innerHTML=`<button class="btn" id="dClose" aria-label="close">✕</button><h2>${t("hq3_hall")}</h2>${body}<p class="sub">${t("hq3_source")}: ${esc(rv?.source||"decisions(kind=review_board)")} — ${t("hq3_updated")}: ${ftime(D.hq?.generated_at)}</p>`;
+ $("#dClose").onclick=()=>$("#drawer").classList.remove("open");$("#drawer").classList.add("open");$("#dClose").focus()}
 
 // ---------------------------------------------------------------- virtual HQ (isometric SVG)
 let HQ={q:"",z:1};

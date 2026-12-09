@@ -122,8 +122,10 @@ jobs:
           persist-credentials: false
       - id: prep
         if: steps.claim.outputs.comment_id != ''
+        env:
+          CLAIMED_KEY: ${{ steps.claim.outputs.key }}   # sweep runs have no event key
         run: |
-          BR="titan/$(echo "$KEY" | tr -c 'a-z0-9\n' '-' )-$GITHUB_RUN_ID"
+          BR="titan/$(echo "$CLAIMED_KEY" | tr -c 'a-z0-9\n' '-' )-$GITHUB_RUN_ID"
           git switch -c "$BR"
           git config user.name "titan-commands[bot]"
           git config user.email "titan-commands@users.noreply.github.com"
@@ -165,10 +167,10 @@ jobs:
           $CMD check-paths < "$RUNNER_TEMP/changed.txt" | tee "$RUNNER_TEMP/protected.json"
           echo "protected_rc=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
           cd backend
-          timeout 600 python -m pytest -q -p no:cacheprovider < /dev/null > "$RUNNER_TEMP/pytest.txt" 2>&1
+          timeout 600 python -m pytest -q -p no:cacheprovider -o faulthandler_timeout=120 < /dev/null > "$RUNNER_TEMP/pytest.txt" 2>&1
           rc=$?
           echo "pytest exit: $rc"
-          tail -n 15 "$RUNNER_TEMP/pytest.txt"
+          tail -n 80 "$RUNNER_TEMP/pytest.txt"
           if [ "$rc" = 124 ]; then
             echo "tests=pytest timed out after 600s (hung)" >> "$GITHUB_OUTPUT"
           else
@@ -186,6 +188,8 @@ jobs:
         env:
           CID: ${{ steps.claim.outputs.comment_id }}
           PR: ${{ steps.publish.outputs.url }}
+          PUB_OUTCOME: ${{ steps.publish.outcome }}
+          BRANCH: ${{ steps.prep.outputs.branch }}
           TESTS: ${{ steps.verify.outputs.tests }}
           CHANGED: ${{ steps.verify.outputs.changed }}
           PROT_RC: ${{ steps.verify.outputs.protected_rc }}
@@ -201,6 +205,8 @@ jobs:
             $CMD finish --comment-id "$CID" --status blocked --tests "$TESTS" --note "يلمس ملفات محمية: $(cat "$RUNNER_TEMP/protected.json") — لم يُدفع شيء؛ يحتاج مراجعة المالك · $RUN_URL"
           elif [ -n "$PR" ] && echo "$TESTS" | grep -q "passed" && ! echo "$TESTS" | grep -qE "failed|error"; then
             $CMD finish --comment-id "$CID" --status done --pr "$PR" --tests "$TESTS" --note "$RUN_URL"
+          elif [ -z "$PR" ] && [ "$PUB_OUTCOME" = "failure" ] && git ls-remote --exit-code "https://x-access-token:${GITHUB_TOKEN}@github.com/${TITAN_REPO}.git" "refs/heads/$BRANCH" > /dev/null 2>&1; then
+            $CMD finish --comment-id "$CID" --status blocked --tests "$TESTS" --note "دُفع الفرع $BRANCH لكن إنشاء PR فشل (غالباً إعداد Allow GitHub Actions to create pull requests مغلق)؛ يحتاج المالك · $RUN_URL"
           elif [ -n "$PR" ]; then
             $CMD finish --comment-id "$CID" --status blocked --pr "$PR" --tests "$TESTS" --note "الاختبارات لم تنجح بالكامل؛ PR مسودة للمراجعة · $RUN_URL"
           else
