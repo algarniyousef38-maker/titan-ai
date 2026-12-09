@@ -223,3 +223,23 @@ def test_readiness_never_passes_without_owner_and_evidence():
                       "snapshots": 300, "paper_return": 0.5} for m, h, p in M.FORWARD_CANDIDATES])
     assert len(r) == len(M.FORWARD_CANDIDATES)
     assert not any(x["ready"] for x in r) and all(x["checks"]["owner_approval"] is False for x in r)
+
+
+def test_forward_performance_charges_full_exit_when_target_goes_flat():
+    """A position closed at snapshot B must incur a sell commission."""
+    params = {"slow": 150, "every": 10}
+    rows = [
+        {"market": "us", "hypothesis": "trend_monthly", "params": params,
+         "asof": "2026-01-01", "weights": {"SPY": 1.0},
+         "closes": {"SPY": 100.0}},
+        {"market": "us", "hypothesis": "trend_monthly", "params": params,
+         "asof": "2026-01-02", "weights": {},
+         "closes": {"SPY": 100.0}},
+        {"market": "us", "hypothesis": "trend_monthly", "params": params,
+         "asof": "2026-01-03", "weights": {},
+         "closes": {"SPY": 100.0}},
+    ]
+    perf = M.forward_performance(rows)
+    assert len(perf) == 1
+    expected = (1 - M.COSTS["us"].trade_cost(1.0)) ** 2 - 1
+    assert perf[0]["paper_return"] == pytest.approx(expected)
