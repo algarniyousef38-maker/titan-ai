@@ -517,7 +517,8 @@ def forward_performance(rows: list[dict]) -> list[dict]:
                      for s in changed)
             r = sum(a["weights"][s] * (b["closes"][s] / a["closes"][s] - 1) for s in syms) - tc
             eq *= 1 + r
-            bh *= 1 + sum(b["closes"][s] / a["closes"][s] - 1 for s in syms) / len(syms)
+            if syms:
+                bh *= 1 + sum(b["closes"][s] / a["closes"][s] - 1 for s in syms) / len(syms)
             prev_w = a["weights"]
         res.append({"market": m, "hypothesis": h, "params": json.loads(p), "since": snaps[0]["asof"],
                     "last": snaps[-1]["asof"], "snapshots": len(snaps),
