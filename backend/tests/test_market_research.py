@@ -87,16 +87,16 @@ def test_missing_data_is_recorded_as_unavailable_not_skipped():
     assert len(rep["experiments"]) == len(M.HYPOTHESES)
 
 
-def test_broken_series_is_excluded_and_recorded_not_patched():
+def test_broken_series_quarantines_whole_market_instead_of_holdout_selection():
     def loader(market):
         s = _series("A", 1500, 1)
         s.close[701:] = [x * 3 for x in s.close[701:]]          # unadjusted 3:1 corporate action
         return [s] + [_series(x, 1500, k + 2) for k, x in enumerate("BCD")], {}
     rep = M.run_all(loader=loader, markets=("crypto",))
     info = rep["markets"]["crypto"]
-    assert info["excluded"] == ["A"] and "A" not in info["universe"]
+    assert info["quarantined"] == ["A"] and "A" in info["universe"]
     assert any("A:" in x for x in info["first_pass_issues"])
-    assert {e["verdict"] for e in rep["experiments"]} <= {"supported", "not_supported"}
+    assert {e["verdict"] for e in rep["experiments"]} == {"invalid_data"}
 
 
 def test_mostly_broken_data_is_invalid():
