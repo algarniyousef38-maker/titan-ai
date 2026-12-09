@@ -342,3 +342,35 @@ def test_exposure_matched_benchmark_reported():
     r = lab.run_experiment("vol_managed", _ds(), seed=1)
     lo, hi = r.holdout["excess_vs_matched_ci95_ann"]
     assert 0 < r.holdout["matched_exposure"] <= 1 and lo <= hi
+
+
+# ---- ported from PR #12 (ChatGPT research-integrity): same guarantees, current batch API
+def test_same_batch_repeat_is_exploratory(tmp_path, monkeypatch):
+    _force_pass(monkeypatch)
+    s, ds = _store(tmp_path), _ds()
+    _open(s, ds, "b1")
+    assert lab.run_and_record(s, ds, "ts_trend", seed=1, batch="b1").verdict == "supported"
+    assert lab.run_and_record(s, ds, "ts_trend", seed=2, batch="b1").verdict == "exploratory"
+
+
+def test_changed_symbol_universe_cannot_reuse_holdout(tmp_path, monkeypatch):
+    _force_pass(monkeypatch)
+    s, ds = _store(tmp_path), _ds()
+    _open(s, ds, "b1")
+    lab.run_and_record(s, ds, "ts_trend", seed=1, batch="b1")
+    fb = daily(FakeBinance(), 700)
+    subset = lab.dataset_from_bars({k: fb.klines(k, "1d") for k in ("BTCUSDT", "ETHUSDT")}, "1d", "fake")
+    _open(s, subset, "b2", hyps=("ts_trend",))
+    assert lab.run_and_record(s, subset, "ts_trend", seed=2, batch="b2").verdict == "exploratory"
+
+
+def test_failed_evaluation_reserves_holdout(tmp_path, monkeypatch):
+    s, ds = _store(tmp_path), _ds()
+    _open(s, ds, "b1")
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("interrupted evaluation")
+    monkeypatch.setattr(lab, "run_experiment", fail)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        lab.run_and_record(s, ds, "ts_trend", seed=1, batch="b1")
+    assert lab.holdout_plan(s, ds, batch="b2")["mode"] == "exploratory"
