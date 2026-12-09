@@ -332,6 +332,13 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
             raise HTTPException(403, str(e))
         return {"kill_switch": False}
 
+    @app.get("/api/runner", dependencies=[Depends(auth)])
+    def runner_status():
+        """Local /titan command runner: health, queue, current job, events, log tail.
+        Read from the runner's own status file; nothing is filled in."""
+        from titan.ops.runner import health
+        return health()
+
     @app.post("/api/cycle", dependencies=[Depends(auth)])
     def run_cycle():
         return rt.cycle(blocking=False)
