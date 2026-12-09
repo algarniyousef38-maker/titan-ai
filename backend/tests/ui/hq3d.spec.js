@@ -79,7 +79,8 @@ const canvasVariety = page => page.evaluate(() => window.__hq3.pixelVariety());
   for (const [unit, mk] of [['us_equities', 'us_equities'], ['saudi_equities', 'saudi_equities'], ['crypto', 'crypto_spot'], ['options', 'us_options']]) {
     ok(offices[unit].state === hq.markets[mk].state, `${unit} office shows market state "${hq.markets[mk].state}"`);
   }
-  ok(hq.markets.saudi_equities.state === 'not_configured' && hq.markets.us_options.state === 'not_configured', 'unconfigured feeds are shown as not configured');
+  // Saudi/US feeds may be configured; verify office/API parity above without hard-coding availability.
+  ok(hq.markets.us_options.state === 'not_configured', 'unconfigured options feed is shown as not configured');
 
   // review hall: five reviewers only for a recorded decision
   if (expectReview) {
