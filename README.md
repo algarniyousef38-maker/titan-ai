@@ -35,6 +35,14 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
+GitHub Actions runs the Python suite on hosted Windows and Linux runners.
+These checks use test fixtures and the in-memory paper broker, with no broker
+credentials configured. The tests workflow attaches a ZIP of the approved source
+and its SHA-256 checksum to successful runs on `main`. Download the
+`titan-paper-<commit>` artifact from GitHub Actions and extract the inner ZIP
+before running the Windows quick start. Test on the target PC before updating
+an existing installation.
+
 ## Hard caps (code + database)
 
 - 5,000 SAR total planning capital across automated accounts

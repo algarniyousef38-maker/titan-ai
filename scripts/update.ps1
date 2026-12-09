@@ -1,8 +1,8 @@
-# Safe local update of TITAN CAPITAL AI (paper mode). Backs up data first, tests, then restarts.
+# Update an existing paper installation after stopping TITAN normally.
 # Usage (PowerShell, from anywhere):  & C:\Users\USER\titan-ai\scripts\update.ps1
-# Optional: -Branch feat/hq-arabic-ui   (default: the Arabic UI branch)
+# Optional: -Branch main   (default: the approved paper branch)
 # It never prints or copies the owner token, never changes config/risk limits, and never deletes data.
-param([string]$Branch = "feat/hq-arabic-ui", [int]$Port = 8766)
+param([string]$Branch = "main", [int]$Port = 8766)
 $ErrorActionPreference = "Stop"
 # Windows PowerShell 5.1 turns any stderr line of a native command (git prints progress there)
 # into a terminating error under "Stop". Run git through this helper and check the exit code instead.
@@ -24,14 +24,16 @@ $before = (Invoke-Git rev-parse --short HEAD).Trim()
 $prevBranch = (Invoke-Git branch --show-current).Trim()
 Write-Host "branch=$prevBranch commit=$before"
 if (Invoke-Git status --porcelain) {
-  Invoke-Git stash push -u -m "pre-update-$(Get-Date -Format yyyyMMddHHmmss)" | Out-Host
-  Write-Host "Local changes were stashed (git stash list to see them)." -ForegroundColor Yellow
+  throw "The worktree contains local changes. Save them before updating."
+}
+if (-not (Test-Path (Join-Path $backend "data\titan.db") -PathType Leaf)) {
+  throw "No existing TITAN database found. Use setup.ps1 and start.ps1 for a new installation."
 }
 
-Write-Host "== 2/6 Stop TITAN on port $Port only" -ForegroundColor Cyan
-$conn = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
-foreach ($c in $conn) { Stop-Process -Id $c.OwningProcess -Force; Write-Host "stopped PID $($c.OwningProcess)" }
-Start-Sleep 2
+Write-Host "== 2/6 Check that TITAN is stopped" -ForegroundColor Cyan
+if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
+  throw "Port $Port is in use. Stop TITAN normally and verify the port is free before updating."
+}
 
 Write-Host "== 3/6 Backup" -ForegroundColor Cyan
 $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMdd-HHmmss")
@@ -78,11 +80,12 @@ Write-Host "== 6/6 Start and verify" -ForegroundColor Cyan
 StartTitan
 $ok = $false
 for ($i = 0; $i -lt 60; $i++) {
-  try { $r = Invoke-WebRequest "http://127.0.0.1:$Port/" -UseBasicParsing -TimeoutSec 2; if ($r.Content -match 'id="langAr"') { $ok = $true; break } } catch {}
+  try { $r = Invoke-WebRequest "http://127.0.0.1:$Port/" -UseBasicParsing -TimeoutSec 2; if ($r.Content -match 'id="mode">PAPER</span>') { $ok = $true; break } } catch {}
   Start-Sleep 1
 }
 $after2 = Invoke-Native $py @((Join-Path $bk "check.py"), (Join-Path $backend "data\titan.db"), $db)
 $after2 | Set-Content (Join-Path $bk "after.txt")
-Write-Host "commit $before -> $after ; Arabic UI served: $ok ; backup: $bk"
+Write-Host "commit $before -> $after ; paper dashboard served: $ok ; backup: $bk"
 Write-Host "before:"; Get-Content (Join-Path $bk "before.txt")
 Write-Host "after:";  $after2
+if (-not $ok) { throw "The paper dashboard did not respond. Backup: $bk" }
