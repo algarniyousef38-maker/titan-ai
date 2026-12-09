@@ -10,6 +10,14 @@ let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 
+// Screenshots are documentation, taken from the real UI. Under software WebGL (CI) a frame can take
+// seconds while figures animate, so pause the render loop for the capture and allow a longer timeout.
+async function shot(p, path) {
+  await p.evaluate(() => window.__hq3 && window.__hq3.stop());
+  try { await p.screenshot({ path, timeout: 90000 }); }
+  finally { await p.evaluate(() => window.__hq3 && window.__hq3.start()); }
+}
+
 async function login(page) {
   await page.goto(base + '/');
   await page.evaluate(() => { localStorage.removeItem('titan.hqmode'); localStorage.removeItem('titan.reduced'); });
@@ -82,20 +90,20 @@ const canvasVariety = page => page.evaluate(() => window.__hq3.pixelVariety());
     ok(hq.review === null && st.hall === 0, 'no recorded review -> hall is empty');
   }
 
-  await page.screenshot({ path: shots + '/hq3d_exterior_ar.png' });
+  await shot(page, shots + '/hq3d_exterior_ar.png');
 
   // navigation: buttons and keyboard
   await press(page, '.hq3views button[data-v="floor3"]'); await settle(page);
   ok(await page.evaluate(() => window.__hq3.getView()) === 'floor3', 'floor button moves to floor 3');
   ok((await page.$$('.hq3list button')).length === 5, 'floor 3 lists its five offices');
-  await page.screenshot({ path: shots + '/hq3d_floor3_ar.png' });
+  await shot(page, shots + '/hq3d_floor3_ar.png');
   await page.focus('.hq3host'); await page.keyboard.press('2'); await settle(page, 600);
   ok(await page.evaluate(() => window.__hq3.getView()) === 'floor2', 'key 2 -> floor 2');
   await page.focus('.hq3host'); await page.keyboard.press('Escape'); await settle(page, 600);
   ok(await page.evaluate(() => window.__hq3.getView()) === 'exterior', 'Escape -> exterior');
   await page.focus('.hq3host'); await page.keyboard.press('r'); await settle(page);
   ok(await page.evaluate(() => window.__hq3.getView()) === 'hall', 'key R -> review hall');
-  await page.screenshot({ path: shots + '/hq3d_hall_ar.png' });
+  await shot(page, shots + '/hq3d_hall_ar.png');
 
   // office detail: Arabic panel with real fields, "غير متاح" for missing data
   await press(page, '.hq3views button[data-v="floor3"]'); await settle(page, 800);
@@ -107,7 +115,7 @@ const canvasVariety = page => page.evaluate(() => window.__hq3.pixelVariety());
   ok(panel.includes('الأخطاء والعوائق') && panel.includes('مصدر البيانات'), 'panel lists blockers and the data source');
   await page.keyboard.press('Escape'); await settle(page);
   ok(await page.evaluate(() => window.__hq3.getView()) === 'unit:crypto', 'office button focuses the office');
-  await page.screenshot({ path: shots + '/hq3d_office_ar.png' });
+  await shot(page, shots + '/hq3d_office_ar.png');
 
   // review panel (when a review exists)
   if (expectReview) {
@@ -115,7 +123,7 @@ const canvasVariety = page => page.evaluate(() => window.__hq3.pixelVariety());
     await page.evaluate(() => hq3Review(D.hq.review, null));
     const rp = await page.textContent('#drawerIn');
     ok(['A', 'B', 'C', 'D', 'E'].every(s => rp.includes(s)) && rp.includes('المبررات') && rp.includes('غير مهيأ في النظام'), 'review panel: five seats, reasons, no invented evidence requests');
-    await page.screenshot({ path: shots + '/hq3d_review_panel_ar.png' });
+    await shot(page, shots + '/hq3d_review_panel_ar.png');
     await page.keyboard.press('Escape');
   }
 
@@ -132,7 +140,7 @@ const canvasVariety = page => page.evaluate(() => window.__hq3.pixelVariety());
   // English
   await press(page, '#langEn'); await settle(page);
   ok((await page.textContent('.hq3views')).includes('Exterior'), 'English labels in 3D toolbar');
-  await page.screenshot({ path: shots + '/hq3d_exterior_en.png' });
+  await shot(page, shots + '/hq3d_exterior_en.png');
   await press(page, '#langAr');
 
   // mobile
@@ -141,7 +149,7 @@ const canvasVariety = page => page.evaluate(() => window.__hq3.pixelVariety());
   mp.on('pageerror', e => errors.push('mobile: ' + String(e)));
   await login(mp); await mp.waitForSelector('.hq3host canvas'); await ready(mp); await settle(mp);
   ok(await mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'mobile: no horizontal overflow');
-  await mp.screenshot({ path: shots + '/hq3d_mobile_ar.png' });
+  await shot(mp, shots + '/hq3d_mobile_ar.png');
 
   ok(errors.length === 0, 'no page errors ' + errors.join(' | '));
   await browser.close();
