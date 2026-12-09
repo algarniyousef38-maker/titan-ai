@@ -1,4 +1,4 @@
-"""Options pricing and analytics.
+"""Options pricing and analytics (ported from draft PR #4 to the stdlib; tests kept).
 
 - Black-Scholes-Merton (European, continuous dividend yield q) with Greeks.
 - Cox-Ross-Rubinstein binomial tree for American exercise (US equity options
@@ -16,9 +16,34 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
-import numpy as np
-from scipy.optimize import brentq
-from scipy.stats import norm
+
+
+class _Norm:
+    """Standard normal via math.erf (stdlib only; ported from PR #4 which used scipy)."""
+    @staticmethod
+    def cdf(x: float) -> float:
+        return 0.5 * math.erfc(-x / math.sqrt(2))
+
+    @staticmethod
+    def pdf(x: float) -> float:
+        return math.exp(-0.5 * x * x) / math.sqrt(2 * math.pi)
+
+
+norm = _Norm()
+
+
+def _bisect(f, lo: float, hi: float, xtol: float = 1e-10, maxiter: int = 200) -> float:
+    flo = f(lo)
+    for _ in range(maxiter):
+        mid = (lo + hi) / 2
+        fm = f(mid)
+        if (fm > 0) == (flo > 0):
+            lo, flo = mid, fm
+        else:
+            hi = mid
+        if hi - lo < xtol:
+            break
+    return (lo + hi) / 2
 
 Right = Literal["call", "put"]
 
@@ -89,14 +114,13 @@ def binomial_american(right: Right, S: float, K: float, T: float, r: float, vol:
     if not 0 < p < 1:
         raise ValueError("binomial probability out of range; increase steps")
     disc = math.exp(-r * dt)
-    j = np.arange(steps + 1)
-    prices = S * u ** (steps - j) * d ** j
-    vals = np.maximum(prices - K, 0) if right == "call" else np.maximum(K - prices, 0)
-    for i in range(steps - 1, -1, -1):
-        prices = prices[:-1] / u
-        cont = disc * (p * vals[:-1] + (1 - p) * vals[1:])
-        ex = np.maximum(prices - K, 0) if right == "call" else np.maximum(K - prices, 0)
-        vals = np.maximum(cont, ex)
+    sign = 1.0 if right == "call" else -1.0
+    prices = [S * u ** (steps - j) * d ** j for j in range(steps + 1)]
+    vals = [max(sign * (x - K), 0.0) for x in prices]
+    pd, qd = disc * p, disc * (1 - p)
+    for _ in range(steps - 1, -1, -1):
+        prices = [x / u for x in prices[:-1]]
+        vals = [max(pd * vals[j] + qd * vals[j + 1], sign * (prices[j] - K)) for j in range(len(prices))]
     return float(vals[0])
 
 
@@ -113,24 +137,22 @@ def implied_vol(right: Right, price: float, S: float, K: float, T: float, r: flo
     f = lambda v: bsm_price(right, S, K, T, r, v, q) - price
     if f(lo) > 0 or f(hi) < 0:
         return None
-    return brentq(f, lo, hi, xtol=1e-10, maxiter=200)
+    return _bisect(f, lo, hi)
 
 
 # ---------------------------------------------------------------- analytics
-def iv_rank(current_iv: float, history: np.ndarray) -> float | None:
-    h = np.asarray(history, dtype=float)
-    h = h[~np.isnan(h)]
-    if len(h) < 2 or h.max() == h.min():
+def iv_rank(current_iv: float, history) -> float | None:
+    h = [float(x) for x in history if x == x]
+    if len(h) < 2 or max(h) == min(h):
         return None
-    return float((current_iv - h.min()) / (h.max() - h.min()) * 100)
+    return (current_iv - min(h)) / (max(h) - min(h)) * 100
 
 
-def iv_percentile(current_iv: float, history: np.ndarray) -> float | None:
-    h = np.asarray(history, dtype=float)
-    h = h[~np.isnan(h)]
-    if len(h) == 0:
+def iv_percentile(current_iv: float, history) -> float | None:
+    h = [float(x) for x in history if x == x]
+    if not h:
         return None
-    return float((h < current_iv).mean() * 100)
+    return sum(1 for x in h if x < current_iv) / len(h) * 100
 
 
 @dataclass(frozen=True)

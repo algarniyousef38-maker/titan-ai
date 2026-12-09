@@ -1,7 +1,7 @@
 """Options maths checked against textbook values and identities."""
 import math
 
-import numpy as np
+
 import pytest
 
 from titan.research import options as op
@@ -58,10 +58,10 @@ def test_binomial_american():
 
 
 def test_iv_rank_and_percentile():
-    h = np.array([0.2, 0.3, 0.4, 0.5, 0.6])
+    h = [0.2, 0.3, 0.4, 0.5, 0.6]
     assert op.iv_rank(0.4, h) == pytest.approx(50.0)
     assert op.iv_percentile(0.4, h) == pytest.approx(40.0)
-    assert op.iv_rank(0.4, np.array([0.3, 0.3])) is None
+    assert op.iv_rank(0.4, [0.3, 0.3]) is None
 
 
 def test_assess_long_option_costs_and_ev_consistency():

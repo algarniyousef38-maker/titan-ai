@@ -1,5 +1,9 @@
 # Research modules — options, volatility, regimes (Phase 5, slice 2)
 
+The options and GARCH code from this work was already ported to stdlib on
+`main` (commits b50cda3, 24dd433). This file documents both; the regime and
+cointegration code is stdlib too, matching that direction.
+
 All functions are pure and deterministic. Tests use textbook reference values
 or seeded synthetic series generated inside the tests; no market data is
 bundled or implied.
@@ -23,14 +27,13 @@ Nelder-Mead, fitted on standardised data; `forecast_var(h)` mean-reverts to the
 long-run variance. Recovers α, β on a 4,000-point simulated series.
 
 ## `titan/research/regimes.py`
-- `rule_regime`: causal labels (`trend_up`, `trend_down`, `range`, `high_vol`)
-  from EMA slope in ATR units and ATR relative to its trailing median.
-- `markov_vol_regimes`: 2-state Markov-switching variance (statsmodels).
-  Use `filtered_high_vol_prob` for anything tradable; the smoothed series
-  uses future data.
-- `engle_granger`: cointegration p-value, hedge ratio, spread half-life.
+- `rule_regime(h, l, c)`: causal labels (`trend_up`, `trend_down`, `range`, `high_vol`)
+  from EMA slope in ATR units and ATR/close relative to its trailing median.
+- `engle_granger(y, x)`: OLS hedge ratio, ADF statistic on the residual spread,
+  pass/fail against MacKinnon (2010) 1/5/10% critical values, spread half-life.
   In-sample evidence only; re-test out of sample.
+- Markov-switching volatility regimes were dropped: they need statsmodels.
 
 ## Not yet
 Volatility surface/skew/term structure from live chains (needs IBKR data),
-Monte Carlo, factor models/PCA, fundamentals/DCF.
+Markov-switching regimes, Monte Carlo, factor models/PCA, fundamentals/DCF.
