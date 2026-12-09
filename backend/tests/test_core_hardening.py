@@ -317,3 +317,15 @@ def test_arabic_ui_served_utf8_rtl_no_store_from_any_cwd(tmp_path, monkeypatch):
         assert js.headers["content-type"] == "text/javascript; charset=utf-8"
     finally:
         rt.workforce.shutdown()
+
+
+def test_paper_broker_rejects_duplicate_filled_order_id():
+    b, _ = _broker(cash="1000", ask="100")
+    req = order(quantity=D("1"), order_type=OrderType.MARKET, limit_price=None)
+    first = b.place_order(req)
+    assert first.status == OrderStatus.FILLED
+    cash_after = b.cash
+    duplicate = b.place_order(req)
+    assert duplicate.status == OrderStatus.REJECTED
+    assert b.cash == cash_after
+    assert b.positions[AAPL].quantity == D("1")
