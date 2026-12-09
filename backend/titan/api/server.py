@@ -146,7 +146,9 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
     def markets():
         q = {s: {"bid": float(v.bid), "ask": float(v.ask), "spread_bps": float(v.spread_bps), "ts": v.ts.isoformat()}
              for s, v in rt.quotes.items()}
+        from titan.market import calendar as cal
         return {
+            "sessions": {k: cal.status(k) for k in cal.SPECS},
             "crypto": {"source": rt.binance.host_used, "last_error": rt.binance.last_error, "quotes": q,
                        "forecasts": rt.forecasts, "bars_quality": {k: {"ok": v[0], "issue": v[1]} for k, v in rt.bars_ok.items()}},
             "us": {"source": type(rt.stooq).__name__ + " (delayed EOD)", "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat()}
