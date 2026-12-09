@@ -8,8 +8,14 @@ foreach ($c in @("py -3.12", "py -3.13", "py -3.11", "python")) {
 }
 if (-not $py) { throw "Python 3.11+ not found. Install from python.org (free) and re-run." }
 Write-Host "Using $py"
-if (-not (Test-Path .venv)) { cmd /c "$py -m venv .venv" }
+if (-not (Test-Path .\.venv\Scripts\python.exe -PathType Leaf)) {
+  cmd /c "$py -m venv .venv"
+  if ($LASTEXITCODE -ne 0) { throw "Could not create the TITAN Python environment (exit $LASTEXITCODE)." }
+}
 & .\.venv\Scripts\python.exe -m pip install --upgrade pip -q
+if ($LASTEXITCODE -ne 0) { throw "Could not update pip (exit $LASTEXITCODE)." }
 & .\.venv\Scripts\python.exe -m pip install -e ".[api,dev]" -q
+if ($LASTEXITCODE -ne 0) { throw "Could not install TITAN dependencies (exit $LASTEXITCODE)." }
 & .\.venv\Scripts\python.exe -m pytest -q
+if ($LASTEXITCODE -ne 0) { throw "TITAN tests failed (exit $LASTEXITCODE)." }
 Write-Host "Setup done. Start with: scripts\start.ps1"

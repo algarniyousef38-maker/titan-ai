@@ -1,7 +1,7 @@
 # TITAN AI / TITAN CAPITAL AI
 
-**Quick start (Windows):** `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1` then
-`scripts\start.ps1` → http://127.0.0.1:8766 (owner token is printed in the window).
+**Quick start (Windows):** `.\scripts\setup.ps1` then
+`.\scripts\start.ps1` → http://127.0.0.1:8766 (owner token is printed in the window).
 Phone access: `scripts/phone-access.md`. Company design: `docs/COMPANY.md`. Daily operation: `docs/RUNBOOK.md`.
 
 Multi-market research and risk-controlled trading system (Saudi, US equities
@@ -31,9 +31,8 @@ are verified on the owner's machine.
 ```powershell
 cd backend
 py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
-pytest -q
+.\.venv\Scripts\python.exe -m pip install -e ".[api,dev]"
+.\.venv\Scripts\python.exe -m pytest -q
 ```
 
 ## Hard caps (code + database)
