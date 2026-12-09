@@ -335,8 +335,8 @@ def test_legacy_missing_kill_record_migrates_engaged(tmp_path):
     from titan.store.db import Store
     store = Store(tmp_path / "legacy.db")
     try:
-        store.exec("INSERT INTO decisions(kind, client_order_id, status, payload) VALUES(?,?,?,?)",
-                   ("startup", "", "ok", "{}"))
+        store.exec("INSERT INTO decisions(ts, kind, subject, outcome, detail) VALUES(?,?,?,?,?)",
+                   ("2026-01-01T00:00:00+00:00", "startup", "", "ok", "{}"))
         kv = KvKillSwitchStore(store)
         kv.initialize(fresh_install=False)
         state = load_fail_closed(kv)
