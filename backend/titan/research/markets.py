@@ -30,7 +30,10 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, timezone
 from typing import Callable
 
-PROTOCOL_VERSION = "mkt-v1"
+PROTOCOL_VERSION = "mkt-v2"
+# v1 (run 48312749061): equities/crypto validator rejected Saudi Eid holidays as gaps; v1 US results kept in
+#     docs/research. v2: market-aware data-quality limits, broken series excluded (recorded), and a new
+#     hypothesis vol_managed_band (v1 vol_managed lost everything to daily $1 minimum tickets). v1 grids unchanged.
 SAR_PER_USD = 3.75
 SLEEVE_SAR = 5000.0
 HOLDOUT_FRAC = 0.25
@@ -135,6 +138,17 @@ def w_volmanaged(data, syms, p, i, state):
     return {s: scale / len(syms) for s in syms}
 
 
+def w_volmanaged_band(data, syms, p, i, state):
+    """Same target as vol_managed, but only re-sized when it drifts > band (relative) from the held scale,
+    so small accounts do not pay a minimum ticket on every tiny daily adjustment."""
+    w = w_volmanaged(data, syms, p, i, state)
+    new = sum(w.values())
+    old = state.get("scale")
+    if old is None or (new == 0) != (old == 0) or (old > 0 and abs(new / old - 1) > p["band"]):
+        state["scale"] = old = new
+    return {s: old / len(syms) for s in syms}
+
+
 def w_reversal(data, syms, p, i, state):
     j = i - 1
     held = state.setdefault("held", {})
@@ -198,6 +212,9 @@ HYPOTHESES = (
                              {"look": 14, "hold": 7, "top": 1})}),
     Hyp("vol_managed", "تعرض مُدار بالتقلب", "https://doi.org/10.1111/jofi.12513 (Moreira & Muir 2017)", w_volmanaged,
         {"saudi": _EQ_VOL, "us": _EQ_VOL, "crypto": _CR_VOL}),
+    Hyp("vol_managed_band", "تعرض مُدار بالتقلب مع نطاق عدم تداول", "https://doi.org/10.1111/jofi.12513 + no-trade band",
+        w_volmanaged_band, {m: tuple({**g, "band": 0.25} for g in grid)
+                            for m, grid in (("saudi", _EQ_VOL), ("us", _EQ_VOL), ("crypto", _CR_VOL))}),
     Hyp("st_reversal", "ارتداد قصير المدى", "https://doi.org/10.1111/j.1540-6261.1990.tb05110.x (Jegadeesh 1990)",
         w_reversal, {"saudi": _EQ_REV, "us": _EQ_REV, "crypto": _CR_REV}),
     Hyp("rsi2_mr", "ارتداد RSI(2) فوق متوسط 200", "Connors & Alvarez (2008), Short Term Trading Strategies That Work",
@@ -350,17 +367,26 @@ def run_one(market: str, hkey: str, data: dict, dates: list[str], total_trials: 
                          "holdout": [dates[hold_lo], dates[-1]], "fold_edges": [dates[e] for e in edges[:-1]]}}
 
 
-def validate(dates: list[str], closes: dict, max_jump: float = 0.5) -> list[str]:
-    issues = []
+# Data-quality limits per market. Tadawul closes ~9-10 calendar days for each Eid, so a
+# gap there is a holiday, not missing data; crypto trades every day.
+QUALITY = {"saudi": {"max_gap_days": 16, "max_jump": 0.40}, "us": {"max_gap_days": 6, "max_jump": 0.40},
+           "crypto": {"max_gap_days": 2, "max_jump": 1.00}}
+
+
+def validate(dates: list[str], closes: dict, max_gap_days: int = 7, max_jump: float = 0.5) -> tuple[list[str], set]:
+    """Problems found (with dates) and the symbols whose series look broken. Nothing is patched:
+    a broken symbol is excluded from the universe and the exclusion is recorded."""
+    issues, bad = [], set()
     ds = [date.fromisoformat(d) for d in dates]
-    long_gaps = sum(1 for a, b in zip(ds, ds[1:]) if (b - a).days > 7)
-    if long_gaps > 3:
-        issues.append(f"{long_gaps} gaps > 7 days")
+    gaps = [(a.isoformat(), (b - a).days) for a, b in zip(ds, ds[1:]) if (b - a).days > max_gap_days]
+    if gaps:
+        issues.append(f"{len(gaps)} gaps > {max_gap_days} days: {gaps[:5]}")
     for s, c in closes.items():
-        jumps = sum(1 for a, b in zip(c, c[1:]) if abs(b / a - 1) > max_jump)
+        jumps = [(dates[k + 1], round(b / a - 1, 3)) for k, (a, b) in enumerate(zip(c, c[1:])) if abs(b / a - 1) > max_jump]
         if jumps:
-            issues.append(f"{s}: {jumps} daily moves > {max_jump:.0%} (bad tick/split?)")
-    return issues
+            issues.append(f"{s}: {len(jumps)} daily moves > {max_jump:.0%} {jumps[:3]} (unadjusted corporate action or bad tick)")
+            bad.add(s)
+    return issues, bad
 
 
 def code_hash() -> str:
@@ -441,12 +467,20 @@ def run_all(loader=load_market, markets=("saudi", "us", "crypto")) -> dict:
                                               "notes": f"missing: {sorted(errors)}"})
             continue
         al = align(series)
+        q = QUALITY[m]
+        issues, bad = validate(al["dates"], al["closes"], **q)
+        info["first_pass_issues"] = issues
+        if bad and len(bad) < len(series) // 2:       # drop broken series (recorded), never patch them
+            info["excluded"] = sorted(bad)
+            series = [s for s in series if s.symbol not in bad]
+            al = align(series)
+            issues, bad = validate(al["dates"], al["closes"], **q)
         info.update(aligned_bars=len(al["dates"]), first=al["dates"][0], last=al["dates"][-1],
-                    dataset_hash=dataset_hash(al["dates"], al["closes"]), issues=validate(al["dates"], al["closes"]))
-        if info["issues"]:
+                    universe=sorted(al["closes"]), dataset_hash=dataset_hash(al["dates"], al["closes"]), issues=issues)
+        if issues:
             for h in HYPOTHESES:
                 report["experiments"].append({"market": m, "hypothesis": h.key, "verdict": "invalid_data",
-                                              "notes": "; ".join(info["issues"])[:300]})
+                                              "notes": "; ".join(issues)[:300]})
             continue
         bh_full = metrics(buy_hold(al["closes"], 1, len(al["dates"]), COSTS[m]), UNIVERSES[m]["periods"])
         info["buy_hold_full_period"] = bh_full
@@ -464,10 +498,15 @@ def to_markdown(rep: dict) -> str:
     L = [f"# Market research run {rep['run_at']}", "",
          f"Protocol `{rep['protocol']}`, code `{rep['code_hash']}`, seed {rep['seed']}, "
          f"{rep['trials_in_run']} grid points in the Bonferroni family. Research only; PAPER only.", "",
-         "## Data", "", "| Market | Bars | Range | Dataset hash | Problems |", "|---|---|---|---|---|"]
+         "## Data", "", "| Market | Universe | Bars | Range | Dataset hash | Excluded (broken data) | Remaining problems |",
+         "|---|---|---|---|---|---|---|"]
     for m, i in rep["markets"].items():
-        L.append(f"| {m} | {i.get('aligned_bars', 0)} | {i.get('first', '-')} .. {i.get('last', '-')} | "
-                 f"`{i.get('dataset_hash', '-')}` | {'; '.join(i.get('issues', [])) or ('missing ' + ', '.join(i['errors'])) if i.get('errors') or i.get('issues') else 'none'} |")
+        probs = "; ".join(i.get("issues", [])) or ("missing: " + ", ".join(i["errors"]) if i.get("errors") else "none")
+        L.append(f"| {m} | {', '.join(i.get('universe', []))} | {i.get('aligned_bars', 0)} | {i.get('first', '-')} .. "
+                 f"{i.get('last', '-')} | `{i.get('dataset_hash', '-')}` | {', '.join(i.get('excluded', [])) or 'none'} | {probs} |")
+    fp = [f"- {m}: {x}" for m, i in rep["markets"].items() for x in i.get("first_pass_issues", [])]
+    if fp:
+        L += ["", "First-pass data findings:", ""] + fp
     L += ["", "## Experiments (holdout = last 25 %, net of costs)", "",
           "| Market | Hypothesis | Verdict | Chosen | WF-OOS Sharpe | Holdout Sharpe | B&H Sharpe | Holdout CAGR | Max DD | Costs x2 | Gross Sharpe |",
           "|---|---|---|---|---|---|---|---|---|---|---|"]

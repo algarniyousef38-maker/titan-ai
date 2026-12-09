@@ -87,13 +87,45 @@ def test_missing_data_is_recorded_as_unavailable_not_skipped():
     assert len(rep["experiments"]) == len(M.HYPOTHESES)
 
 
-def test_bad_ticks_make_dataset_invalid():
+def test_broken_series_is_excluded_and_recorded_not_patched():
     def loader(market):
         s = _series("A", 1500, 1)
-        s.close[700] *= 3
-        return [s, _series("B", 1500, 2)], {}
+        s.close[701:] = [x * 3 for x in s.close[701:]]          # unadjusted 3:1 corporate action
+        return [s] + [_series(x, 1500, k + 2) for k, x in enumerate("BCD")], {}
+    rep = M.run_all(loader=loader, markets=("crypto",))
+    info = rep["markets"]["crypto"]
+    assert info["excluded"] == ["A"] and "A" not in info["universe"]
+    assert any("A:" in x for x in info["first_pass_issues"])
+    assert {e["verdict"] for e in rep["experiments"]} <= {"supported", "not_supported"}
+
+
+def test_mostly_broken_data_is_invalid():
+    def loader(market):
+        out = []
+        for k, x in enumerate("AB"):
+            s = _series(x, 1500, k + 1)
+            s.close[701:] = [v * 3 for v in s.close[701:]]
+            out.append(s)
+        return out, {}
     rep = M.run_all(loader=loader, markets=("crypto",))
     assert {e["verdict"] for e in rep["experiments"]} == {"invalid_data"}
+
+
+def test_saudi_eid_closure_is_not_a_data_gap():
+    d = [date(2024, 4, 4), date(2024, 4, 14), date(2024, 4, 15)]       # ~10-day Eid al-Fitr closure
+    issues, bad = M.validate([x.isoformat() for x in d], {"A": [1.0, 1.01, 1.02]}, **M.QUALITY["saudi"])
+    assert not issues and not bad
+    issues, _ = M.validate([x.isoformat() for x in d], {"A": [1.0, 1.01, 1.02]}, **M.QUALITY["us"])
+    assert issues
+
+
+def test_band_reduces_cost_drag_for_small_accounts():
+    data = {s.symbol: s.close for s in [_series(x, 1200, i + 3) for i, x in enumerate("ABCDEF")]}
+    p = {"target": 0.10, "win": 20}
+    def drag(fn, q):
+        g = sum(M.simulate(data, fn, q, 300, 1200, M.COSTS["us"].scaled(0), 252)[0])
+        return g - sum(M.simulate(data, fn, q, 300, 1200, M.COSTS["us"], 252)[0])
+    assert drag(M.w_volmanaged_band, {**p, "band": 0.25}) < drag(M.w_volmanaged, p) / 3
 
 
 def _yahoo_payload(n=10):
