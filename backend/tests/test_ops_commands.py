@@ -6,6 +6,12 @@ import pytest
 from titan.ops import commands as C
 
 
+@pytest.fixture(autouse=True)
+def _no_sleep(monkeypatch):
+    import time
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+
+
 OWNER = {"login": C.OWNER_LOGIN, "id": C.OWNER_ID, "type": "User"}
 STRANGER = {"login": "mallory", "id": 42, "type": "User"}
 SQUATTER = {"login": C.OWNER_LOGIN, "id": 999, "type": "User"}      # renamed-account squat
@@ -204,3 +210,57 @@ def test_claim_specific_key():
     assert job["state"]["key"] == "issue#2"
     assert C.claim(gh, "action", key="issue#2") is None   # already claimed
 
+
+
+def test_claim_backs_off_when_another_runner_overwrites():
+    gh = FakeGH()
+    gh.add_issue(1, "/titan x")
+    C.scan(gh)
+    real = gh.call
+
+    def racing(method, path, body=None):
+        r = real(method, path, body)
+        if method == "PATCH":        # another runner writes right after us
+            st = C.parse_marker(body["body"])
+            st.runner = "other [deadbeef]"
+            gh.comments[int(path.split("/")[-1])]["body"] = C.render_ack(st, "x")
+        return r
+    gh.call = racing
+    assert C.claim(gh, "me") is None
+    gh.call = real
+    assert C.parse_marker(gh.acks(1)[0]["body"]).runner == "other [deadbeef]"
+
+
+def test_annotate_keeps_status():
+    gh = FakeGH()
+    gh.add_issue(1, "/titan x")
+    C.scan(gh)
+    cid = gh.acks(1)[0]["id"]
+    st = C.annotate(gh, cid, "no executor installed")
+    assert st["status"] == "queued" and st["note"] == "no executor installed"
+
+
+def test_protected_paths_are_the_hard_boundary():
+    # keyword refusal can be evaded ("l1ve tr4ding"); the diff check can't be
+    assert C.classify("please flip l1ve tr4ding on")["refused"] == []
+    assert C.protected_hits(["backend/titan/config.py", "dashboard/x.html", ".github/workflows/a.yml",
+                             "backend/titan/risk/engine.py", "backend/titan/ops/commands.py", "docs/a.md"]) == \
+        ["backend/titan/config.py", ".github/workflows/a.yml", "backend/titan/risk/engine.py",
+         "backend/titan/ops/commands.py"]
+
+
+def test_task_base_and_branch():
+    br = {"feat/titan-capital-company", "feat/hq-arabic-ui", "main"}
+    assert C.task_base("fix ui base: feat/hq-arabic-ui", br) == "feat/hq-arabic-ui"
+    assert C.task_base("الفرع: feat/hq-arabic-ui", br) == "feat/hq-arabic-ui"
+    assert C.task_base("base: main", br) == C.DEFAULT_BASE
+    assert C.task_base("base: evil; rm -rf /", br) == C.DEFAULT_BASE
+    assert C.task_branch("comment#7537357068", "123456") == "titan/comment-7537357068-123456"
+
+
+def test_check_paths_cli(monkeypatch, capsys):
+    import io
+    monkeypatch.setattr("sys.stdin", io.StringIO("docs/a.md\nbackend/titan/config.py\n"))
+    assert C.main(["check-paths"]) == 3
+    monkeypatch.setattr("sys.stdin", io.StringIO("docs/a.md\n"))
+    assert C.main(["check-paths"]) == 0
