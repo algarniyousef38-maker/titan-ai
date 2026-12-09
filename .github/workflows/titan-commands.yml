@@ -165,10 +165,10 @@ jobs:
           $CMD check-paths < "$RUNNER_TEMP/changed.txt" | tee "$RUNNER_TEMP/protected.json"
           echo "protected_rc=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
           cd backend
-          timeout 600 python -m pytest -q -p no:cacheprovider < /dev/null > "$RUNNER_TEMP/pytest.txt" 2>&1
+          timeout 600 python -m pytest -q -p no:cacheprovider -o faulthandler_timeout=90 < /dev/null > "$RUNNER_TEMP/pytest.txt" 2>&1
           rc=$?
           echo "pytest exit: $rc"
-          tail -n 15 "$RUNNER_TEMP/pytest.txt"
+          tail -n 200 "$RUNNER_TEMP/pytest.txt"
           if [ "$rc" = 124 ]; then
             echo "tests=pytest timed out after 600s (hung)" >> "$GITHUB_OUTPUT"
           else
