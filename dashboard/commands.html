@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>TITAN · أوامر GitHub</title>
+<style>
+:root{--bg:#0b0f17;--panel:#121826;--panel2:#18203a;--line:#243049;--text:#e6ebf5;--mute:#8a96b0;--acc:#4f8cff;
+--ok:#2fbf71;--warn:#e7b43a;--bad:#ef4d5a;--gold:#d8b45a;--vio:#9b7bea}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);
+font:14px/1.5 "Segoe UI",Tahoma,"Noto Sans Arabic",system-ui,sans-serif}
+a{color:var(--acc)}button{font:inherit;cursor:pointer}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;background:#0d1320;border-bottom:1px solid var(--line)}
+.brand{font-weight:700}.brand b{color:var(--gold)}.sp{flex:1}
+.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 12px}
+.btn:hover,.btn:focus-visible{border-color:var(--acc);outline:none}
+main{padding:16px;max-width:1300px;margin:0 auto}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h3{margin:0 0 6px;font-size:13px;color:var(--mute);font-weight:600}.big{font-size:24px;font-weight:700}
+.sub{color:var(--mute);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+th{color:var(--mute);font-weight:600}
+.st{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;border:1px solid var(--line)}
+.st.queued{color:#9fd3ff}.st.in-progress{color:var(--warn);border-color:#6d5a1f}.st.done{color:var(--ok);border-color:#1f6e47}
+.st.blocked{color:#ff9a6b;border-color:#7a3b22}.st.failed{color:var(--bad);border-color:#7a2028}.st.refused{color:var(--vio)}
+.mono{font-family:Consolas,ui-monospace,monospace;direction:ltr;unicode-bidi:embed}
+.note{background:#1c2540;border:1px solid #2c3a66;border-radius:10px;padding:10px;color:#bcd;font-size:13px;margin:12px 0}
+.err{background:#2a1418;border-color:#6b2730;color:#f6c}
+.hide{display:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><b>TITAN</b> CAPITAL AI · <span data-i="title"></span></div>
+  <div class="sp"></div>
+  <a class="btn" href="/" data-i="back"></a>
+  <button class="btn" id="refresh" data-i="refresh"></button>
+  <button class="btn" id="lang"></button>
+</header>
+<main>
+  <div id="needLogin" class="note hide" data-i="login"></div>
+  <div id="state" class="note" role="status" aria-live="polite"></div>
+  <section class="grid" id="counts" aria-label="counts"></section>
+  <div class="card" style="margin-top:12px">
+    <h3 data-i="list"></h3>
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th data-i="c_cmd"></th><th data-i="c_status"></th><th data-i="c_prio"></th><th data-i="c_recv"></th>
+      <th data-i="c_upd"></th><th data-i="c_runner"></th><th data-i="c_tests"></th><th data-i="c_note"></th><th data-i="c_link"></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <p class="sub" data-i="progress_note"></p>
+  </div>
+</main>
+<script>
+const T={ar:{title:"أوامر GitHub",back:"← لوحة القيادة",refresh:"تحديث",login:"سجّل الدخول من لوحة القيادة أولًا (رمز المالك)، ثم ارجع إلى هذه الصفحة.",
+ list:"الأوامر المستلمة (من GitHub مباشرة)",c_cmd:"الأمر",c_status:"الحالة",c_prio:"الأولوية/النوع",c_recv:"وقت الاستلام",c_upd:"آخر تحديث",
+ c_runner:"المشغّل",c_tests:"آخر اختبار",c_note:"العوائق/ملاحظات",c_link:"روابط",
+ progress_note:"نسبة التقدم لا تُعرض لأنها غير قابلة للقياس بدقة؛ الحالة والمحاولة هما المقياس الفعلي.",
+ notcfg:"غير مهيأ: لا يوجد رمز قراءة GitHub على هذا الجهاز. شغّل scripts\\set-secret.ps1 github_token (رمز Fine-grained بصلاحية Issues: read فقط لهذا المستودع). لا تُعرض أي بيانات مخترعة.",
+ error:"تعذر الاتصال بـ GitHub:",ok:"متصل بـ GitHub",checked:"آخر اتصال ناجح",last:"آخر أمر مستلم",none:"لا توجد أوامر بعد.",
+ queued:"في الطابور","in-progress":"قيد التنفيذ",done:"مكتمل",blocked:"متوقف — يحتاج المالك",failed:"فشل",refused:"مرفوض",attempt:"محاولة",unavail:"غير متاح"},
+en:{title:"GitHub commands",back:"← Command center",refresh:"Refresh",login:"Log in on the command center first (owner token), then come back.",
+ list:"Received commands (live from GitHub)",c_cmd:"Command",c_status:"Status",c_prio:"Priority/kind",c_recv:"Received",c_upd:"Updated",
+ c_runner:"Runner",c_tests:"Last tests",c_note:"Blockers/notes",c_link:"Links",
+ progress_note:"Progress % is not shown because it can't be measured reliably; status and attempt are the real measure.",
+ notcfg:"Not configured: no GitHub read token on this PC. Run scripts\\set-secret.ps1 github_token (fine-grained, Issues: read-only, this repo). No data is made up.",
+ error:"Could not reach GitHub:",ok:"Connected to GitHub",checked:"Last successful check",last:"Last command received",none:"No commands yet.",
+ queued:"Queued","in-progress":"In progress",done:"Done",blocked:"Blocked — needs owner",failed:"Failed",refused:"Refused",attempt:"attempt",unavail:"n/a"}};
+let L=localStorage.getItem("lang")||"ar";const TOKEN=sessionStorage.getItem("tok")||"";let D=null;
+const $=s=>document.querySelector(s),t=k=>T[L][k]??k;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ft=s=>s?new Date(s).toLocaleString(L==="ar"?"ar-SA":"en-GB",{hour12:false}):t("unavail");
+const safeUrl=u=>/^https:\/\/github\.com\//.test(u||"")?u:"";
+function applyLang(){document.documentElement.lang=L;document.documentElement.dir=L==="ar"?"rtl":"ltr";
+ $("#lang").textContent=L==="ar"?"English":"العربية";document.querySelectorAll("[data-i]").forEach(e=>e.textContent=t(e.dataset.i));render()}
+$("#lang").onclick=()=>{L=L==="ar"?"en":"ar";localStorage.setItem("lang",L);applyLang()};
+$("#refresh").onclick=()=>load(true);
+async function load(refresh=false){
+ if(!TOKEN){$("#needLogin").classList.remove("hide");$("#state").classList.add("hide");return}
+ try{const r=await fetch("/api/commands"+(refresh?"?refresh=true":""),{headers:{"X-Titan-Token":TOKEN}});
+  if(r.status===401){$("#needLogin").classList.remove("hide");return} D=await r.json()}catch(e){D={configured:true,ok:false,error:String(e)}}
+ render()}
+function render(){if(!D)return;const s=$("#state");s.classList.remove("err");
+ if(!D.configured){s.textContent=t("notcfg");$("#counts").innerHTML="";$("#rows").innerHTML="";return}
+ if(D.ok===false){s.classList.add("err");s.textContent=`${t("error")} ${D.error||""} · ${t("checked")}: ${ft(D.last_ok)}`;return}
+ const cs=D.commands||[];const last=cs[0];
+ s.textContent=`${t("ok")} (${D.repo}) · ${t("checked")}: ${ft(D.last_ok)} · ${t("last")}: ${last?ft(last.received_at):t("none")}`;
+ $("#counts").innerHTML=Object.entries(D.counts||{}).map(([k,v])=>`<div class="card"><h3>${esc(t(k))}</h3><div class="big">${v}</div><div class="sub mono">titan:${esc(k)}</div></div>`).join("");
+ $("#rows").innerHTML=cs.length?cs.map(c=>`<tr>
+  <td><div>${esc(c.title||c.key)}</div><div class="sub mono">${esc(c.key)} · #${c.issue}</div></td>
+  <td><span class="st ${esc(c.status)}">${esc(t(c.status))}</span><div class="sub">${t("attempt")} ${c.attempt}/3</div></td>
+  <td class="mono">${esc(c.priority)} · ${esc(c.kind)}</td><td>${ft(c.received_at)}</td><td>${ft(c.updated_at)}</td>
+  <td>${esc(c.runner||t("unavail"))}</td><td>${esc(c.tests||t("unavail"))}</td>
+  <td>${esc([...(c.refused||[]),c.note].filter(Boolean).join(" · ")||"—")}</td>
+  <td>${safeUrl(c.source_url)?`<a href="${esc(c.source_url)}" target="_blank" rel="noopener noreferrer">GitHub</a>`:""}
+   ${safeUrl(c.pr)?` · <a href="${esc(c.pr)}" target="_blank" rel="noopener noreferrer">PR</a>`:""}</td></tr>`).join("")
+  :`<tr><td colspan="9" class="sub">${t("none")}</td></tr>`}
+applyLang();load();setInterval(load,60000);
+</script>
+</body>
+</html>

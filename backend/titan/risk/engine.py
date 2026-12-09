@@ -234,12 +234,15 @@ class RiskEngine:
         i = o.instrument
         notional_sar = price * o.quantity * i.multiplier * fx
         pos = self._position_for(st, o)
+        # Percent limits apply to what the account actually has: never more than the
+        # allocation, and less once equity has fallen below it. Never larger.
+        base = self.risk_base_sar(a, st)
 
         # --- OPEN orders ---
         if i.market == Market.US_OPTIONS:
             if o.side == Side.SELL:
                 d.reject("SHORT_OPTIONS_NOT_ALLOWED"); return  # undefined/large risk vs 100 SAR cap
-            cap = min(a.allocation_sar, IBKR_OPTIONS_MAX_SAR)
+            cap = min(base, IBKR_OPTIONS_MAX_SAR)
             existing = self._options_premium_sar(st, d)
             if existing is None:
                 return
@@ -253,18 +256,18 @@ class RiskEngine:
             if o.side == Side.SELL and o.protective_stop <= price:
                 d.reject("PROTECTIVE_STOP_WRONG_SIDE"); return
             loss_to_stop_sar = abs(price - o.protective_stop) * o.quantity * i.multiplier * fx
-            if loss_to_stop_sar > a.risk_per_trade_pct * a.allocation_sar:
+            if loss_to_stop_sar > a.risk_per_trade_pct * base:
                 d.reject("RISK_PER_TRADE_LIMIT"); return
 
         existing_pos_sar = Decimal("0")
         if pos is not None:
             existing_pos_sar = abs(pos.quantity) * pos.mark_price * i.multiplier * fx
-        if existing_pos_sar + notional_sar > a.max_position_pct * a.allocation_sar and i.market != Market.US_OPTIONS:
+        if existing_pos_sar + notional_sar > a.max_position_pct * base and i.market != Market.US_OPTIONS:
             d.reject("MAX_POSITION_EXPOSURE"); return
 
         gross_sar = self._gross_exposure_sar(st) + self._working_open_sar(st, d)
         # Margin used for leveraged futures is notional / leverage; exposure cap uses notional.
-        if gross_sar + notional_sar > a.allocation_sar * a.max_leverage:
+        if gross_sar + notional_sar > base * a.max_leverage:
             d.reject("ACCOUNT_EXPOSURE_LIMIT"); return
 
         open_count = 0 if st.snapshot is None else sum(1 for p in st.snapshot.positions if p.quantity != 0)
@@ -272,6 +275,12 @@ class RiskEngine:
         if pos is None and i not in pending_new and open_count + len(pending_new) >= a.max_open_positions:
             d.reject("MAX_OPEN_POSITIONS"); return
         d.checks_passed.append("exposure")
+
+    @staticmethod
+    def risk_base_sar(a: AccountRiskConfig, st: AccountState) -> Decimal:
+        if st.current_equity_sar > 0:
+            return min(a.allocation_sar, st.current_equity_sar)
+        return a.allocation_sar
 
     def _options_premium_sar(self, st: AccountState, d: RiskDecision) -> Decimal | None:
         total = Decimal("0")
