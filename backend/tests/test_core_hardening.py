@@ -329,3 +329,22 @@ def test_paper_broker_rejects_duplicate_filled_order_id():
     assert duplicate.status == OrderStatus.REJECTED
     assert b.cash == cash_after
     assert b.positions[AAPL].quantity == D("1")
+
+
+def test_legacy_missing_kill_record_migrates_engaged(tmp_path):
+    from titan.store.db import Store
+    store = Store(tmp_path / "legacy.db")
+    try:
+        store.exec("INSERT INTO decisions(kind, client_order_id, status, payload) VALUES(?,?,?,?)",
+                   ("startup", "", "ok", "{}"))
+        kv = KvKillSwitchStore(store)
+        kv.initialize(fresh_install=False)
+        state = load_fail_closed(kv)
+        assert state.engaged
+        assert "legacy" in (state.reason or "")
+        assert store.get(kv.MARKER) is True
+        # Repeated initialization must never silently release a migrated stop.
+        kv.initialize(fresh_install=False)
+        assert load_fail_closed(kv).engaged
+    finally:
+        store.close()
