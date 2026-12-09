@@ -509,12 +509,16 @@ def forward_performance(rows: list[dict]) -> list[dict]:
         prev_w = {}
         for a, b in zip(snaps, snaps[1:]):
             syms = [s for s in a["weights"] if s in b["closes"] and s in a["closes"]]
-            if not syms:
-                continue
-            tc = sum(cost.trade_cost(abs(a["weights"][s] - prev_w.get(s, 0.0))) for s in syms)
+            # Empty holdings still require an exit-cost calculation; do not skip flat transitions.
+            # Charge both entries and exits, including instruments removed from target weights.
+            # A dropped symbol still incurs a closing trade even if it no longer earns returns.
+            changed = set(prev_w) | set(a["weights"])
+            tc = sum(cost.trade_cost(abs(a["weights"].get(s, 0.0) - prev_w.get(s, 0.0)))
+                     for s in changed)
             r = sum(a["weights"][s] * (b["closes"][s] / a["closes"][s] - 1) for s in syms) - tc
             eq *= 1 + r
-            bh *= 1 + sum(b["closes"][s] / a["closes"][s] - 1 for s in syms) / len(syms)
+            if syms:
+                bh *= 1 + sum(b["closes"][s] / a["closes"][s] - 1 for s in syms) / len(syms)
             prev_w = a["weights"]
         res.append({"market": m, "hypothesis": h, "params": json.loads(p), "since": snaps[0]["asof"],
                     "last": snaps[-1]["asof"], "snapshots": len(snaps),
