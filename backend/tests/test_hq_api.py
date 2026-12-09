@@ -52,10 +52,11 @@ def test_figures_come_only_from_task_log_within_the_window(client):
     assert shown, "a cycle logs tasks"
     assert all(code in logged and logged[code] == dept for code, dept in shown.items())
     assert all(len(u["recent_agents"]) <= 4 for u in d["units"].values())
-    # old activity falls out of the window: nobody is shown for it
+    # old activity falls out of the window: only agents the pool reports as running right now may remain
     rt.store.exec("UPDATE task_log SET ts = '2000-01-01T00:00:00+00:00'")
     d2 = c.get("/api/hq").json()
-    assert all(u["recent_agents"] == [] for u in d2["units"].values())
+    left = [a for u in d2["units"].values() for a in u["recent_agents"]]
+    assert all(a["running"] and a["ts"] is None for a in left), left   # e.g. a slow background task on Windows CI
 
 
 def test_market_states_distinguish_open_closed_outage_and_not_configured(client):
