@@ -713,6 +713,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--home", default=None)
     ap.add_argument("--python", default=os.environ.get("TITAN_TEST_PYTHON"), help="python with pytest + deps")
     a = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):          # Arabic on a cp1252 console; None under pythonw
+        if stream is not None and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     home = Path(a.home) if a.home else default_home()
     home.mkdir(parents=True, exist_ok=True)
     if a.cmd == "status":
