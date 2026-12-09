@@ -262,7 +262,12 @@ function mktCard(){const R=D.rm;const ar=L==="ar";
  ${X.experiments.map(e=>{const h=e.holdout||{};return `<tr><td>${esc(e.market)}</td><td class="mono">${esc(e.hypothesis)}</td><td class="${vc(e.verdict)}">${esc(e.verdict)}</td>
   <td class="mono">${f(e.walk_forward?.sharpe)}</td><td class="mono">${f(h.sharpe)}</td><td class="mono">${f(e.buy_hold_holdout?.sharpe)}</td>
   <td class="mono">${h.cagr==null?"—":pct(h.cagr)}</td><td class="mono">${h.max_dd==null?"—":pct(-h.max_dd)}</td><td class="mono">${f(e.stress?.costs_x2)}</td></tr>`}).join("")}</table>
- ${(X.options_research||[]).length?`<p class="sub">${ar?"أوبشن بميزانية 100 ريال (محاكاة، ليست أسعارًا حقيقية)":"100 SAR options (simulated, not real quotes)"}: ${X.options_research.map(o=>`${esc(o.symbol)} ${o.return_on_premium==null?"—":pct(o.return_on_premium)}`).join(" · ")}</p>`:""}</div>`}
+ ${(X.options_research||[]).length?`<p class="sub">${ar?"أوبشن بميزانية 100 ريال (محاكاة، ليست أسعارًا حقيقية)":"100 SAR options (simulated, not real quotes)"}: ${X.options_research.map(o=>`${esc(o.symbol)} ${o.return_on_premium==null?"—":pct(o.return_on_premium)}`).join(" · ")}</p>`:""}</div>
+ <div class="card" style="margin-top:12px"><h3>${ar?"المتابعة الورقية للأمام والجاهزية للحساب الحقيقي":"Forward paper tracking and go-live readiness"}</h3>
+ <p class="sub">${ar?"قرارات يومية على بيانات جديدة لم تُرَ، بدون أوامر. التفعيل الحقيقي بيد المالك فقط بعد اجتياز كل البنود.":"Daily decisions on new unseen data, no orders. Live enablement is owner-only after every gate passes."}</p>
+ <table><tr><th>${ar?"السوق":"Market"}</th><th>${t("hyp")}</th><th>${ar?"أيام":"days"}</th><th>${ar?"عائد ورقي":"paper return"}</th><th>${ar?"البنود":"gates"}</th><th>${ar?"جاهز؟":"ready?"}</th></tr>
+ ${(R.readiness||[]).map(r=>`<tr><td>${esc(r.market)}</td><td class="mono">${esc(r.hypothesis)}</td><td class="mono">${r.forward_days}</td><td class="mono">${r.forward_return==null?"—":pct(r.forward_return)}</td>
+  <td class="sub">${Object.entries(r.checks).map(([k,v])=>`<span class="tag ${v?"pos":"neg"}">${v?"✓":"✗"} ${esc(k)}</span>`).join(" ")}</td><td class="${r.ready?"pos":"neg"}">${r.ready?(ar?"نعم":"yes"):(ar?"لا":"no")}</td></tr>`).join("")}</table></div>`}
 
 function header(){const o=D.ov;if(!o)return;
  const k=o.risk.kill_switch;const b=$("#killBtn");b.textContent=k?t("killed"):t("kill");b.classList.toggle("engaged",k);

@@ -321,6 +321,8 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
         """Multi-market lab (Saudi, US, crypto): latest stored report + run history. Research only."""
         from titan.research import markets as MK
         return {"protocol": MK.PROTOCOL_VERSION, "runs": MK.latest_runs(rt.store), "latest": MK.latest_report(rt.store),
+                "forward": (fw := MK.forward_performance(MK.forward_rows(rt.store))),
+                "readiness": MK.readiness(MK.latest_report(rt.store), fw),
                 "hypotheses": [{"key": h.key, "ar": h.ar, "source": h.source} for h in MK.HYPOTHESES]}
 
     @app.post("/api/research/markets/run", dependencies=[Depends(auth)])

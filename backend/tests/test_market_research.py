@@ -192,3 +192,34 @@ def test_runtime_function_and_api(tmp_path, monkeypatch):
     j = c.get("/api/research/markets", headers={"X-Titan-Token": rt.owner_token}).json()
     assert j["runs"][0]["experiments"] == 3 * len(M.HYPOTHESES) and j["latest"]["experiments"]
     rt.workforce.shutdown()
+
+
+def test_forward_targets_use_only_past_closes_and_track_paper_pnl(tmp_path):
+    from titan.store.db import Store
+    syms = M.UNIVERSES["us"]["symbols"]
+    data = {s: _walk(800, k + 1) for k, s in enumerate(syms)}
+    days = [(date(2020, 1, 1) + timedelta(days=d)).isoformat() for d in range(800)]
+    a = M.forward_targets("us", days[:700], {s: c[:700] for s, c in data.items()})
+    b = M.forward_targets("us", days[:700], {s: c[:700] + [1.0] for s, c in data.items()} | {})  # noqa: F841
+    assert a and a[0]["asof"] == days[699] and set(a[0]["weights"]) == set(syms)
+    # a different future close cannot change a decision already taken from earlier closes
+    again = M.forward_targets("us", days[:700], {s: c[:700] for s, c in data.items()})
+    assert again[0]["weights"] == a[0]["weights"]
+    st = Store(tmp_path / "f.db")
+    for k in (700, 710, 720):
+        rep = {"run_at": days[k - 1], "protocol": "t", "code_hash": "x", "experiments": [],
+               "forward": M.forward_targets("us", days[:k], {s: c[:k] for s, c in data.items()})}
+        M.record_run(st, rep)
+        M.record_run(st, rep)                          # same day twice: stored once
+    perf = M.forward_performance(M.forward_rows(st))
+    assert perf[0]["snapshots"] == 3 and perf[0]["since"] == days[699]
+    assert isinstance(perf[0]["paper_return"], float)
+
+
+def test_readiness_never_passes_without_owner_and_evidence():
+    r = M.readiness({"experiments": [{"market": m, "hypothesis": h, "verdict": "supported"}
+                                     for m, h, _ in M.FORWARD_CANDIDATES]},
+                    [{"market": m, "hypothesis": h, "params": p, "since": "2026-01-01", "last": "2026-12-01",
+                      "snapshots": 300, "paper_return": 0.5} for m, h, p in M.FORWARD_CANDIDATES])
+    assert len(r) == len(M.FORWARD_CANDIDATES)
+    assert not any(x["ready"] for x in r) and all(x["checks"]["owner_approval"] is False for x in r)

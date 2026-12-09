@@ -466,6 +466,92 @@ def options_feasibility(dates: list[str], closes: list[float], symbol: str, budg
                            f"${fee}/contract, 30-day calls, held to expiry. Simulated prices, not real quotes."}
 
 
+# --------------------------------------------------------------- forward paper tracking
+# Pre-registered from run 3 (mkt-v3, GitHub run 48360494186): configurations whose walk-forward OOS
+# Sharpe > 0, whose holdout beat buy-and-hold and that survived 2x costs, but that did NOT reach
+# statistical significance. They are tracked forward on new, unseen data only: each daily run stores the
+# target weights decided from the last close; P&L comes from later closes. No orders, no broker.
+FORWARD_CANDIDATES = (
+    ("saudi", "dual_momentum", {"look": 189, "hold": 21}),
+    ("us", "trend_monthly", {"slow": 150, "every": 10}),
+    ("crypto", "trend_monthly", {"slow": 50, "every": 7}),
+)
+
+
+def forward_targets(market: str, dates: list[str], closes: dict) -> list[dict]:
+    """Target weights for the next bar, decided with closes up to the last one (state warmed from bar 1)."""
+    out = []
+    syms = sorted(closes)
+    n = len(dates)
+    for m, hkey, p in FORWARD_CANDIDATES:
+        if m != market:
+            continue
+        fn, state = HYP[hkey].fn, {"periods": UNIVERSES[market]["periods"]}
+        w = {}
+        for i in range(1, n + 1):
+            w = fn(closes, syms, p, i, state)
+        out.append({"market": market, "hypothesis": hkey, "params": p, "asof": dates[-1], "weights": w,
+                    "closes": {s: closes[s][-1] for s in syms}})
+    return out
+
+
+def forward_performance(rows: list[dict]) -> list[dict]:
+    """Paper P&L of the stored decisions: weights decided at snapshot k earn the move to snapshot k+1,
+    minus the same capital-aware costs; compared with holding the equal-weight basket."""
+    by: dict[tuple, list] = {}
+    for r in rows:
+        by.setdefault((r["market"], r["hypothesis"], json.dumps(r["params"], sort_keys=True)), []).append(r)
+    res = []
+    for (m, h, p), snaps in by.items():
+        snaps.sort(key=lambda r: r["asof"])
+        cost = COSTS[m]
+        eq = bh = 1.0
+        prev_w = {}
+        for a, b in zip(snaps, snaps[1:]):
+            syms = [s for s in a["weights"] if s in b["closes"] and s in a["closes"]]
+            if not syms:
+                continue
+            tc = sum(cost.trade_cost(abs(a["weights"][s] - prev_w.get(s, 0.0))) for s in syms)
+            r = sum(a["weights"][s] * (b["closes"][s] / a["closes"][s] - 1) for s in syms) - tc
+            eq *= 1 + r
+            bh *= 1 + sum(b["closes"][s] / a["closes"][s] - 1 for s in syms) / len(syms)
+            prev_w = a["weights"]
+        res.append({"market": m, "hypothesis": h, "params": json.loads(p), "since": snaps[0]["asof"],
+                    "last": snaps[-1]["asof"], "snapshots": len(snaps),
+                    "paper_return": eq - 1 if len(snaps) > 1 else None,
+                    "basket_return": bh - 1 if len(snaps) > 1 else None, "current_weights": snaps[-1]["weights"]})
+    return res
+
+
+# --------------------------------------------------------------- go-live readiness (facts only)
+# Gates a configuration must pass before the owner is even asked about live trading. Code cannot
+# enable live: these are evidence checks. Changing them is a new version, never after seeing results.
+READINESS_VERSION = "golive-v1"
+READINESS = {"min_forward_days": 60, "min_forward_snapshots": 40, "max_forward_dd_note": "within account caps"}
+
+
+def readiness(latest: dict | None, forward: list[dict]) -> list[dict]:
+    exps = {(e["market"], e["hypothesis"]): e for e in (latest or {}).get("experiments", [])}
+    out = []
+    for m, h, p in FORWARD_CANDIDATES:
+        e = exps.get((m, h)) or {}
+        f = next((x for x in forward if x["market"] == m and x["hypothesis"] == h and x["params"] == p), None)
+        days = (date.fromisoformat(f["last"]) - date.fromisoformat(f["since"])).days if f else 0
+        checks = {
+            "backtest_supported": e.get("verdict") == "supported",
+            "forward_days": days >= READINESS["min_forward_days"],
+            "forward_snapshots": bool(f) and f["snapshots"] >= READINESS["min_forward_snapshots"],
+            "forward_positive": bool(f) and (f["paper_return"] or 0) > 0,
+            "licensed_data_feed": m == "crypto",          # Yahoo is unofficial; Saudi/US need a licensed feed
+            "broker_paper_connected": False,              # set from the broker probe once IBKR/Binance testnet is up
+            "owner_approval": False,                      # only the owner, on his PC; never set by code
+        }
+        out.append({"market": m, "hypothesis": h, "params": p, "forward_days": days,
+                    "forward_return": f["paper_return"] if f else None, "checks": checks,
+                    "ready": all(checks.values()), "version": READINESS_VERSION})
+    return out
+
+
 # --------------------------------------------------------------- persistence (append-only)
 
 MKT_SCHEMA = """
@@ -474,6 +560,11 @@ CREATE TABLE IF NOT EXISTS mkt_run (
   supported INTEGER, report TEXT);
 CREATE TRIGGER IF NOT EXISTS mkt_run_no_u BEFORE UPDATE ON mkt_run BEGIN SELECT RAISE(ABORT,'append-only'); END;
 CREATE TRIGGER IF NOT EXISTS mkt_run_no_d BEFORE DELETE ON mkt_run BEGIN SELECT RAISE(ABORT,'append-only'); END;
+CREATE TABLE IF NOT EXISTS mkt_forward (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT, market TEXT, hypothesis TEXT, params TEXT, asof TEXT,
+  weights TEXT, closes TEXT, UNIQUE(market, hypothesis, params, asof));
+CREATE TRIGGER IF NOT EXISTS mkt_fwd_no_u BEFORE UPDATE ON mkt_forward BEGIN SELECT RAISE(ABORT,'append-only'); END;
+CREATE TRIGGER IF NOT EXISTS mkt_fwd_no_d BEFORE DELETE ON mkt_forward BEGIN SELECT RAISE(ABORT,'append-only'); END;
 """
 
 
@@ -488,7 +579,19 @@ def record_run(store, rep: dict) -> int:
     cur = store.exec("INSERT INTO mkt_run(created,protocol,code_hash,experiments,supported,report) VALUES(?,?,?,?,?,?)",
                      (rep["run_at"], rep["protocol"], rep["code_hash"], len(rep["experiments"]), sup,
                       json.dumps(rep, default=str).replace("NaN", "null")))
+    for f in rep.get("forward", []):
+        store.exec("INSERT OR IGNORE INTO mkt_forward(created,market,hypothesis,params,asof,weights,closes) "
+                   "VALUES(?,?,?,?,?,?,?)", (rep["run_at"], f["market"], f["hypothesis"],
+                                             json.dumps(f["params"], sort_keys=True), f["asof"],
+                                             json.dumps(f["weights"]), json.dumps(f["closes"])))
     return cur.lastrowid
+
+
+def forward_rows(store) -> list[dict]:
+    ensure_schema(store)
+    return [{**r, "params": json.loads(r["params"]), "weights": json.loads(r["weights"]),
+             "closes": json.loads(r["closes"])}
+            for r in store.q("SELECT market, hypothesis, params, asof, weights, closes FROM mkt_forward ORDER BY asof")]
 
 
 def latest_runs(store, limit: int = 10) -> list[dict]:
@@ -548,6 +651,7 @@ def run_all(loader=load_market, markets=("saudi", "us", "crypto")) -> dict:
                 report["experiments"].append({"market": m, "hypothesis": h.key, "verdict": "invalid_data",
                                               "notes": "; ".join(issues)[:300]})
             continue
+        report.setdefault("forward", []).extend(forward_targets(m, al["dates"], al["closes"]))
         bh_full = metrics(buy_hold(al["closes"], 1, len(al["dates"]), COSTS[m]), UNIVERSES[m]["periods"])
         info["buy_hold_full_period"] = bh_full
         for h in HYPOTHESES:
