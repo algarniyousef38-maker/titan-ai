@@ -169,14 +169,40 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
     def departments():
         return rt.departments()
 
+    @app.get("/api/org", dependencies=[Depends(auth)])
+    def org():
+        """Canonical organisation (titan.company.departments) + measured activity. No reporting lines are
+        defined in the canonical registry, so none are returned; the owner is the only role above the units."""
+        units = []
+        for d in rt.departments():
+            active, act = d.get("active_now", 0), d.get("activated", 0)
+            state = ("running" if active else "error" if d.get("last_status") == "error" else
+                     "blocked" if d.get("last_status") == "blocked" else "idle" if act else "never_activated")
+            units.append({**d, "id": d["key"], "parent": None, "state": state})
+        return {"source": "titan.company.departments (canonical)", "reporting_lines": None,
+                "owner": {"id": "owner", "ar": "المالك", "en": "Owner", "human": True,
+                          "owner_only": ["enable_live_trading", "change_risk_limits", "release_kill_switch",
+                                         "add_broker_keys"]},
+                "units": units, "total_registered": sum(u["registered"] for u in units),
+                "llm": rt.router.status() if hasattr(rt.router, "status") else None}
+
     @app.get("/api/departments/{key}/agents", dependencies=[Depends(auth)])
     def dept_agents(key: str, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=100_000)):
+        if key not in {d["key"] for d in rt.departments()}:
+            raise HTTPException(404, "unknown unit")
         rows = rt.store.q("SELECT code, role, function, tasks_done, errors, last_active FROM agents WHERE dept=? "
                           "ORDER BY (last_active IS NULL), last_active DESC, id LIMIT ? OFFSET ?",
                           (key, limit, offset))
         tasks = rt.store.q("SELECT ts, agent_code, function, status, ms, summary FROM task_log WHERE dept=? "
                            "ORDER BY id DESC LIMIT 30", (key,))
-        return {"agents": rows, "recent_tasks": tasks}
+        fns = sorted({r["function"] for d in rt.departments() if d["key"] == key for r in d["roles"]})
+        ph = ",".join("?" * len(fns)) or "''"
+        models = rt.store.q(f"SELECT model, tier, COUNT(*) calls, MAX(ts) last FROM token_usage WHERE purpose IN ({ph}) "
+                            "GROUP BY model, tier", tuple(fns))
+        return {"agents": rows, "recent_tasks": tasks, "functions": fns, "models_verified": models,
+                "queued": None,                     # the worker pool exposes no per-unit queue: unavailable
+                "decisions": rt.store.q("SELECT ts, kind, subject, outcome FROM decisions WHERE kind LIKE ? "
+                                        "ORDER BY id DESC LIMIT 10", (f"%{key}%",))}
 
     @app.get("/api/markets", dependencies=[Depends(auth)])
     def markets():
