@@ -574,16 +574,17 @@ def to_markdown(rep: dict) -> str:
     if fp:
         L += ["", "First-pass data findings:", ""] + fp
     L += ["", "## Experiments (holdout = last 25 %, net of costs)", "",
-          "| Market | Hypothesis | Verdict | Chosen | WF-OOS Sharpe | Holdout Sharpe | B&H Sharpe | Holdout CAGR | Max DD | Costs x2 | Gross Sharpe |",
-          "|---|---|---|---|---|---|---|---|---|---|---|"]
+          "| Market | Hypothesis | Verdict | Chosen | WF-OOS Sharpe | Holdout Sharpe | B&H Sharpe | Holdout CAGR | Max DD | Costs x2 | Gross Sharpe | Failed checks |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for e in rep["experiments"]:
         if "holdout" not in e:
-            L.append(f"| {e['market']} | {e['hypothesis']} | {e['verdict']} | - | - | - | - | - | - | - | - |")
+            L.append(f"| {e['market']} | {e['hypothesis']} | {e['verdict']} | - | - | - | - | - | - | - | - | - |")
             continue
         h = e["holdout"]
         L.append(f"| {e['market']} | {e['hypothesis']} | **{e['verdict']}** | `{json.dumps(e['chosen'])}` | "
                  f"{e['walk_forward']['sharpe']:.2f} | {h['sharpe']:.2f} | {e['buy_hold_holdout']['sharpe']:.2f} | "
-                 f"{h['cagr']:.1%} | {h['max_dd']:.1%} | {e['stress']['costs_x2']:.2f} | {h['gross_sharpe']:.2f} |")
+                 f"{h['cagr']:.1%} | {h['max_dd']:.1%} | {e['stress']['costs_x2']:.2f} | {h['gross_sharpe']:.2f} | "
+                 f"{', '.join(k for k, v in e['checks'].items() if not v) or '-'} |")
     if rep.get("options_research"):
         L += ["", "## US options, 100 SAR long-call budget (model-based, not real quotes)", "",
               "| Underlying | Months | Affordable | Median OTM | Win rate | Spent $ | Payoff $ | Return on premium |",
