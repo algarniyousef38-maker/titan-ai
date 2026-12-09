@@ -137,7 +137,7 @@ const T={
  caps:"الحدود المعتمدة",planning:"رأس المال المخطط",options:"سقف الأوبشن",alloc:"المخصص الورقي",withdraw:"السحب والتحويل",
  forbidden:"ممنوع",research:"مختبر الأبحاث",hyp:"الفرضية",verdict:"النتيجة",holdout:"بيانات الاختبار المحجوزة",runlab:"تشغيل التجارب الآن",lab_note:"بحث فقط: لا تُرسل أي إشارة من المختبر إلى التنفيذ. النتائج على بيانات سابقة ولا تضمن أداءً مستقبليًا.",evidence:"الأدلة التشغيلية",venue:"جهة التنفيذ",recon:"المطابقة",unknown:"أوامر مجهولة النتيجة",
  datasrc:"مصدر البيانات",fn_ok:"وظائف تعمل",fn_blocked:"وظائف محجوبة",fn_none:"لم تعمل بعد",
- polled:"الوقف والهدف يُفحصان كل دورة (ليسا أوامر قائمة لدى الوسيط). الأرباح محاكاة بعد خصم رسوم مقدّرة.",owner_only:"للمالك فقط",never:"ممنوع دائمًا",perm:"الصلاحية",dept:"الإدارة",report:"تقرير الإدارة التنفيذية"},
+ polled:"الوقف والهدف يُفحصان كل دورة (ليسا أوامر قائمة لدى الوسيط). الأرباح محاكاة بعد خصم رسوم مقدّرة.",cmds:"الأوامر والوكلاء",runner:"المشغّل المحلي",healthy:"يعمل",unhealthy:"متوقف أو لا يستجيب",notcfg:"غير مهيأ — المشغّل لم يُثبَّت على هذا الجهاز (scripts\install-runner.ps1)",mode:"الوضع",lastpoll:"آخر فحص",nextpoll:"الفحص التالي",curjob:"المهمة الحالية",phase:"آخر مرحلة مكتملة",events:"سجل الأحداث",logtail:"آخر سطور السجل",cmd:"الأمر",prio:"الأولوية",kind:"النوع",attempt:"المحاولة",runnerid:"المنفّذ",tests_t:"الاختبارات",updated:"آخر تحديث",owner_only:"للمالك فقط",never:"ممنوع دائمًا",perm:"الصلاحية",dept:"الإدارة",report:"تقرير الإدارة التنفيذية"},
  en:{overview:"Overview",org:"Org chart",markets:"Markets",positions:"Trades & positions",strategies:"Strategies",
  resources:"Resources & tokens",log:"Decisions & errors",notif:"Notifications",perms:"Permissions",kill:"⛔ EMERGENCY STOP",
  killed:"⛔ STOP ENGAGED — release",logout:"Log out",login_t:"Owner login",login_s:"Enter the owner token shown in the launcher window on your PC.",
@@ -160,7 +160,7 @@ const T={
  caps:"Approved caps",planning:"Planning capital",options:"Options cap",alloc:"Paper allocation",withdraw:"Withdrawals & transfers",
  forbidden:"blocked",research:"Research lab",hyp:"Hypothesis",verdict:"Verdict",holdout:"Untouched holdout",runlab:"Run experiments now",lab_note:"Research only: no lab signal is routed to execution. Results are historical and do not guarantee future performance.",evidence:"Operational evidence",venue:"Execution venue",recon:"Reconciliation",unknown:"unknown orders",
  datasrc:"Market data",fn_ok:"Functions working",fn_blocked:"Functions blocked",fn_none:"Not run yet",
- polled:"Stops/targets are polled each cycle (not resting broker orders). P&L is simulated, net of modelled fees.",owner_only:"Owner only",never:"Never allowed",perm:"Permission",dept:"Department",report:"Executive Office report"}};
+ polled:"Stops/targets are polled each cycle (not resting broker orders). P&L is simulated, net of modelled fees.",cmds:"Commands & agents",runner:"Local runner",healthy:"running",unhealthy:"stopped or not responding",notcfg:"not configured — runner not installed on this PC (scripts\install-runner.ps1)",mode:"Mode",lastpoll:"Last poll",nextpoll:"Next poll",curjob:"Current job",phase:"Last completed phase",events:"Events",logtail:"Log tail",cmd:"Command",prio:"Priority",kind:"Kind",attempt:"Attempt",runnerid:"Runner",tests_t:"Tests",updated:"Updated",owner_only:"Owner only",never:"Never allowed",perm:"Permission",dept:"Department",report:"Executive Office report"}};
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},
  del(k){try{localStorage.removeItem(k)}catch(e){}}};
 // v2 preference: Arabic by default. The legacy "lang" key (which could pin English forever) is dropped once;
@@ -182,7 +182,7 @@ function applyLang(){document.documentElement.lang=L;document.documentElement.di
  $("#langAr").classList.toggle("on",L==="ar");$("#langEn").classList.toggle("on",L==="en");
  $("#langAr").setAttribute("aria-pressed",L==="ar");$("#langEn").setAttribute("aria-pressed",L==="en");
  document.querySelectorAll("[data-i]").forEach(e=>e.textContent=t(e.dataset.i));
- const tabs=["overview","hq","org","markets","positions","strategies","research","resources","log","notif","perms"];
+ const tabs=["overview","hq","org","markets","positions","strategies","research","resources","log","notif","perms","cmds"];
  $("#nav").innerHTML=tabs.map(k=>`<button data-tab="${k}" class="${k===TAB?"act":""}">${t(k)}</button>`).join("");
  render()}
 document.querySelectorAll(".seg button").forEach(b=>b.onclick=()=>{L=b.dataset.lang;store.set("titan.lang",L);applyLang()});
@@ -206,7 +206,7 @@ async function load(){
   D.ov=await api("/api/overview");
   const need={hq:["/api/org","org"],org:["/api/departments","dept"],markets:["/api/markets","mk"],positions:["/api/positions","pos"],
    strategies:["/api/strategies","st"],research:["/api/research","rs"],resources:["/api/resources","res"],log:["/api/log","log"],notif:["/api/notifications","nt"],
-   perms:["/api/permissions","pm"]}[TAB];
+   perms:["/api/permissions","pm"],cmds:["/api/runner","rn"]}[TAB];
   if(TAB==="overview"){[D.eq,D.dept,D.rep,D.pos]=await Promise.all([api("/api/equity"),api("/api/departments"),api("/api/report"),api("/api/positions")])}
   else if(need) D[need[1]]=await api(need[0]);
   if(TAB==="perms") D.dept=await api("/api/departments");
@@ -332,6 +332,22 @@ function render(){header();const a=$("#app");if(!D.ov){return}
   ${D.dept.map(d=>`<tr><td>${esc(L==="ar"?d.ar:d.en)}</td>${ks.map(k=>`<td>${D.pm.matrix[d.key].includes(k)?"✓":""}</td>`).join("")}</tr>`).join("")}</table></div>
   <div class="grid g2" style="margin-top:12px"><div class="card"><h3>${t("owner_only")}</h3>${D.pm.owner_only.map(x=>`<span class="tag">${esc(x)}</span>`).join("")}</div>
   <div class="card"><h3>${t("never")}</h3>${D.pm.never.map(x=>`<span class="tag neg">${esc(x)}</span>`).join("")}</div></div>`}
+ if(TAB==="cmds"&&D.rn){const x=D.rn;
+  if(!x.configured){h+=`<div class="card"><h3>${t("runner")}</h3><p class="warn">${t("notcfg")}</p></div>`}else{
+  const q=x.queue||{},c=q.counts||{},j=x.job,sc={done:"pos",failed:"neg",blocked:"warn",refused:"neg","in-progress":"warn"};
+  const agents={};(q.commands||[]).forEach(m=>{if(m.runner){const n=m.runner.replace(/ \[.*$/,"");agents[n]=agents[n]||{n:0,last:""};agents[n].n++;if(m.updated_at>agents[n].last)agents[n].last=m.updated_at}});
+  h+=`<div class="grid g4">
+  <div class="card"><h3>${t("runner")}</h3><div class="big ${x.healthy?"pos":"neg"}">${x.healthy?t("healthy"):t("unhealthy")}</div><div class="sub mono">${esc(x.runner)} · pid ${x.pid} · ${t("mode")}: ${esc(x.mode)}</div>${x.claude_note?`<div class="sub warn">${esc(x.claude_note)}</div>`:""}</div>
+  <div class="card"><h3>${t("lastpoll")}</h3><div class="big" style="font-size:18px">${ftime(x.last_poll)}</div><div class="sub">${t("nextpoll")}: ${ftime(x.next_poll)} · /${Math.round((x.poll_s||180)/60)} min</div></div>
+  <div class="card"><h3>${t("curjob")}</h3><div class="big" style="font-size:18px">${j?esc(j.key):t("none")}</div><div class="sub">${j?`${t("phase")}: ${esc(j.phase)} · ${ftime(j.started_at)}`:""}</div></div>
+  <div class="card"><h3>${t("status")}</h3><div class="sub">${Object.entries(c).map(([k,v])=>`<span class="tag ${sc[k]||""}">${esc(k)}: ${v}</span>`).join(" ")||t("none")}</div>${x.last_error?`<div class="sub neg">${esc(x.last_error)}</div>`:""}</div></div>
+  <div class="card" style="margin-top:12px"><h3>${t("cmds")}</h3><table><tr><th>${t("cmd")}</th><th>${t("status")}</th><th>${t("prio")}</th><th>${t("kind")}</th><th>${t("attempt")}</th><th>${t("runnerid")}</th><th>PR</th><th>${t("tests_t")}</th><th>${t("updated")}</th></tr>
+  ${(q.commands||[]).map(m=>`<tr><td><a href="${esc(m.source_url)}" target="_blank" rel="noopener noreferrer" class="mono">${esc(m.key)}</a><div class="sub">${esc(m.title)}</div><div class="sub">${esc((m.note||"").slice(0,160))}</div></td>
+   <td class="${sc[m.status]||""}">${esc(m.status)}</td><td>${esc(m.priority)}</td><td>${esc(m.kind)}</td><td>${m.attempt}/3</td><td class="sub mono">${esc(m.runner)}</td>
+   <td>${m.pr?`<a href="${esc(m.pr)}" target="_blank" rel="noopener noreferrer">PR</a>`:"—"}</td><td class="sub mono">${esc(m.tests||"—")}</td><td>${ftime(m.updated_at)}</td></tr>`).join("")||`<tr><td colspan=9>${t("none")}</td></tr>`}</table></div>
+  <div class="grid g2" style="margin-top:12px"><div class="card"><h3>${t("agents")}</h3><table>${Object.entries(agents).map(([n,a])=>`<tr><td class="mono">${esc(n)}</td><td>${a.n}</td><td>${ftime(a.last)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>
+  <div class="card"><h3>${t("events")}</h3><table>${(x.events||[]).slice().reverse().slice(0,25).map(e=>`<tr><td>${ftime(e.ts)}</td><td class="mono">${esc(e.key)}</td><td class="${e.level==="error"?"neg":e.level==="warn"?"warn":""}">${esc(e.msg)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div></div>
+  <div class="card" style="margin-top:12px"><h3>${t("logtail")}</h3><pre class="mono" style="white-space:pre-wrap;margin:0;font-size:12px;direction:ltr">${esc((x.log_tail||[]).join("\n"))}</pre></div>`}}
  a.innerHTML=h;
  a.querySelectorAll(".dept").forEach(el=>el.onclick=()=>openDept(el.dataset.k));
  if(TAB==="hq")wireHQ();
