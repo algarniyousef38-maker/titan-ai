@@ -1,0 +1,8 @@
+# Protected paths: every change needs review by the owner.
+# Enforced when branch protection on main has "Require review from Code Owners".
+
+/backend/titan/config.py  @algarniyousef38-maker
+/db/schema.sql            @algarniyousef38-maker
+/.github/workflows/*      @algarniyousef38-maker
+/.github/CODEOWNERS       @algarniyousef38-maker
+/.github/gemini-review-prompt.md  @algarniyousef38-maker
