@@ -232,8 +232,10 @@ jobs:
             exit 0
           fi
           npm install -g --no-fund --no-audit @google/gemini-cli@0.72.1
-          cd "$RUNNER_TEMP"   # no repo files in the working dir; Gemini sees only stdin
-          timeout 600 gemini --approval-mode plan -o text \
+          # Empty working dir: Gemini sees only stdin. Trusting an empty dir is
+          # safe, and without trust the CLI drops `plan` (read-only) mode.
+          mkdir -p "$RUNNER_TEMP/gemini-cwd" && cd "$RUNNER_TEMP/gemini-cwd"
+          timeout 600 gemini --skip-trust --approval-mode plan -o text \
             -p "$(cat "$GITHUB_WORKSPACE/.github/gemini-review-prompt.md")" \
             < "$RUNNER_TEMP/review.diff" > "$RUNNER_TEMP/review.md"
       - if: always() && steps.diff.outputs.bytes != '0'

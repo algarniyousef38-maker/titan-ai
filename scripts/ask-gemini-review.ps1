@@ -83,14 +83,17 @@ $tmpIn = Join-Path $env:TEMP ("titan-gemini-" + [guid]::NewGuid().ToString('N') 
 $tmpErr = "$tmpIn.err"
 [System.IO.File]::WriteAllText($tmpIn, $stdinText, $utf8)
 
-$geminiArgs = '--approval-mode plan -o text -p "Review the diff above, following the instructions at the top. Answer in Arabic."'
+$geminiArgs = '--skip-trust --approval-mode plan -o text -p "Review the diff above, following the instructions at the top. Answer in Arabic."'
 if ($Model) { $geminiArgs = "-m $Model $geminiArgs" }
 
 Write-Host "Gemini يراجع $bytes بايت من الفروقات ($Mode)..." -ForegroundColor Cyan
 try {
-    # Run from the temp dir so Gemini sees only stdin, not the repo files.
+    # Run from an empty dir so Gemini sees only stdin, not the repo files
+    # (trusting an empty dir is safe and keeps read-only `plan` mode).
     # stderr goes to a file: PS 5.1 turns native stderr lines into errors.
-    Push-Location $env:TEMP
+    $cwd = Join-Path $env:TEMP 'titan-gemini-cwd'
+    New-Item -ItemType Directory -Force $cwd | Out-Null
+    Push-Location $cwd
     $review = cmd /c "gemini $geminiArgs < `"$tmpIn`" 2> `"$tmpErr`""
     $rc = $LASTEXITCODE
     $errText = if (Test-Path $tmpErr) { Get-Content -Raw -Encoding UTF8 $tmpErr } else { '' }
