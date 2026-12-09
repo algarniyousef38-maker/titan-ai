@@ -21,7 +21,7 @@ Loop (every POLL_S = 3 min; GitHub cron can't give 3 min, so it's a local loop):
 
 Durability: the job (phase, branch, worktree, lease id) is checkpointed to
 state.json after every phase, so a reboot or crash resumes the same job if the
-lease is still ours. Transient errors back off exponentially (to 15 min);
+lease is still ours. Transient errors back off exponentially (to 5 min);
 a phase that fails MAX_PHASE_RETRIES times ends the job as failed, and
 commands that exhaust commands.MAX_ATTEMPTS land in `failed` (dead letter).
 Every state change is appended to audit.jsonl. status.json feeds the TITAN
@@ -606,7 +606,7 @@ class Runner:
                 with self._lock:
                     self.status["last_error"] = None
             except Exception as e:  # noqa: BLE001
-                backoff = min(max(60, backoff * 2), 900)
+                backoff = min(max(60, backoff * 2), 300)
                 with self._lock:
                     self.status["last_error"] = f"{iso()} {str(e)[:300]}"
                 self.event(f"poll failed, retry in {backoff}s: {e}", "error")
