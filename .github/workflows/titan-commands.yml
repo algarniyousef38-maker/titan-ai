@@ -122,10 +122,10 @@ jobs:
           persist-credentials: false
       - id: prep
         if: steps.claim.outputs.comment_id != ''
+        env:
+          CLAIMED_KEY: ${{ steps.claim.outputs.key }}   # sweep runs have no event key
         run: |
-          # A sweep run has no KEY; name the branch after the command claim picked.
-          CKEY="${{ steps.claim.outputs.key }}"
-          BR="titan/$(echo "${CKEY:-$KEY}" | tr -c 'a-z0-9\n' '-' )-$GITHUB_RUN_ID"
+          BR="titan/$(echo "$CLAIMED_KEY" | tr -c 'a-z0-9\n' '-' )-$GITHUB_RUN_ID"
           git switch -c "$BR"
           git config user.name "titan-commands[bot]"
           git config user.email "titan-commands@users.noreply.github.com"
