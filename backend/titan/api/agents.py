@@ -5,6 +5,11 @@ The conversation never acts: it cannot place orders, change limits, modes or per
 the kill switch. Replies are built from the agent's recorded facts (algorithm tier, free); when a
 local Ollama model is available within its daily budget it may phrase the answer, but only from
 those facts. Missing data is reported as unavailable, never guessed.
+
+Safety boundary: the API itself has no route from chat to any action (orders, limits, mode, kill
+switch, permissions). ACTION_RE only gives a clear refusal text; it is not the security boundary.
+A local-model reply is generated text: it is marked unverified, carries the facts it was given as
+provenance, and is dropped for the deterministic answer if it states a number absent from those facts.
 """
 from __future__ import annotations
 
@@ -21,6 +26,8 @@ CREATE INDEX IF NOT EXISTS ix_chat_agent ON agent_chat(agent_code, id);
 """
 CODE_RE = re.compile(r"^[A-Z]{2,4}-\d{6}$")
 MAX_MSG = 1000
+CHAT_KEEP = 200          # retention: newest messages kept per agent
+NUM_RE = re.compile(r"\d+(?:\.\d+)?")
 # requests to act are refused: the chat is read-only by design
 ACTION_RE = re.compile(r"\b(buy|sell|order|trade|live|withdraw|transfer|leverage|limit|kill|release|approve|"
                        r"delete|api key|secret|token)\b|اشتر|بيع|بع |أمر|صفق|حقيقي|سحب|تحويل|رافعة|حدود|حد |"
@@ -125,7 +132,7 @@ def chat(rt, code: str, msg: str, lang: str = "ar") -> dict | None:
     ar = lang != "en"
     rt.store.exec("INSERT INTO agent_chat(ts,agent_code,speaker,text,tier,model) VALUES(?,?,?,?,?,?)",
                   (iso(), code, "owner", msg, None, None))
-    text, tier, model = _grounded(p, msg, ar), "algorithm", None
+    text, tier, model, fallback = _grounded(p, msg, ar), "algorithm", None, None
     if p["activated"] and p["chat_modes"]["local"] and not ACTION_RE.search(msg):
         prompt = ("You are a TITAN CAPITAL agent answering the owner. Answer ONLY from the FACTS JSON below. "
                   "If the answer is not in the facts, say it is not available. Never invent numbers, trades or "
@@ -134,7 +141,20 @@ def chat(rt, code: str, msg: str, lang: str = "ar") -> dict | None:
                   "\nOWNER: " + msg + "\nANSWER:")
         r = rt.router.summarize("chat:" + p["agent"]["function"], prompt, max_tokens=220)
         if r.get("tier") == "local" and r.get("text"):
-            text, tier, model = r["text"], "local", r.get("model")
+            if grounded_numbers(r["text"], _facts(p)):
+                text, tier, model = r["text"], "local", r.get("model")
+            else:
+                fallback = "local reply dropped: it stated numbers not in the agent's records"
     rt.store.exec("INSERT INTO agent_chat(ts,agent_code,speaker,text,tier,model) VALUES(?,?,?,?,?,?)",
                   (iso(), code, "agent", text, tier, model))
-    return {"reply": text, "tier": tier, "model": model, "facts": _facts(p), "read_only": True}
+    rt.store.exec("DELETE FROM agent_chat WHERE agent_code=? AND id NOT IN "
+                  "(SELECT id FROM agent_chat WHERE agent_code=? ORDER BY id DESC LIMIT ?)", (code, code, CHAT_KEEP))
+    return {"reply": text, "tier": tier, "model": model, "read_only": True,
+            "verified": tier == "algorithm",        # deterministic text from records; model text is generated
+            "provenance": {"facts": _facts(p), "source": "agents · task_log · errors", "fallback": fallback}}
+
+
+def grounded_numbers(text: str, facts: dict) -> bool:
+    """Every number the model states must appear somewhere in the facts it was given."""
+    known = set(NUM_RE.findall(json.dumps(facts, ensure_ascii=False)))
+    return all(n in known for n in NUM_RE.findall(text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))))

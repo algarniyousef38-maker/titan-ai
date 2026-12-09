@@ -129,3 +129,41 @@ def test_chat_rejects_empty_and_truncates_long_messages(client):
     assert c.post(f"/api/agents/{code}/chat", json={"message": "   "}).status_code == 400
     c.post(f"/api/agents/{code}/chat", json={"message": "x" * 5000})
     assert len(c.get(f"/api/agents/{code}").json()["chat"][-2]["text"]) == 1000
+
+
+def test_local_reply_is_marked_unverified_with_provenance(client):
+    rt, c = client
+    code = _worked(rt)
+    rt.router = FakeLocal()
+    r = c.post(f"/api/agents/{code}/chat", json={"message": "لخص عملك"}).json()
+    assert r["tier"] == "local" and r["verified"] is False
+    assert r["provenance"]["facts"]["code"] == code and r["provenance"]["fallback"] is None
+
+
+def test_local_reply_with_invented_numbers_falls_back_to_records(client):
+    rt, c = client
+    code = _worked(rt)
+
+    class Inventor(FakeLocal):
+        def summarize(self, purpose, text, max_tokens=200):
+            return {"tier": "local", "model": "qwen-test", "text": "أنجزت 987654 صفقة رابحة اليوم"}
+    rt.router = Inventor()
+    r = c.post(f"/api/agents/{code}/chat", json={"message": "ما حصيلة عملك؟"}).json()
+    assert r["tier"] == "algorithm" and r["verified"] is True and "987654" not in r["reply"]
+    assert "dropped" in r["provenance"]["fallback"]
+    assert all("987654" not in h["text"] for h in c.get(f"/api/agents/{code}").json()["chat"])
+
+
+def test_chat_history_is_bounded_per_agent(client, monkeypatch):
+    from titan.api import agents as agentdata
+    rt, c = client
+    code = _worked(rt)
+    other = rt.store.one("SELECT code FROM agents WHERE code<>? ORDER BY id LIMIT 1", (code,))
+    monkeypatch.setattr(agentdata, "CHAT_KEEP", 6)
+    c.post(f"/api/agents/{other}/chat", json={"message": "hi"})
+    for i in range(10):
+        c.post(f"/api/agents/{code}/chat", json={"message": f"q{i}"})
+    n = lambda a: rt.store.one("SELECT COUNT(*) FROM agent_chat WHERE agent_code=?", (a,))
+    assert n(code) == 6 and n(other) == 2           # retention is per agent and keeps the newest
+    assert rt.store.one("SELECT text FROM agent_chat WHERE agent_code=? AND speaker='owner' ORDER BY id DESC LIMIT 1",
+                        (code,)) == "q9"
