@@ -40,3 +40,31 @@ jobs:
       - run: python -m pip install -e ".[api,dev]" pip-audit
       - name: Known-vulnerability scan of installed dependencies
         run: python -m pip_audit --skip-editable --progress-spinner off
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: python -m pip install -e ".[api,dev]"
+      - run: npm install --no-save --no-package-lock playwright@1.49.1 && npx playwright install --with-deps chromium
+      - name: Browser checks (fake runtime, paper only, no network data)
+        run: |
+          mkdir -p /tmp/shots
+          python tests/ui/serve_fake.py 8799 /tmp/tok.txt > /tmp/server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8799/ >/dev/null && break; sleep 1; done
+          node tests/ui/dashboard.spec.js http://127.0.0.1:8799 /tmp/tok.txt /tmp/shots
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: /tmp/shots
+          retention-days: 7

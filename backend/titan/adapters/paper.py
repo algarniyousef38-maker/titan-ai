@@ -91,6 +91,12 @@ class PaperBroker(BrokerAdapter):
         mult = order.instrument.multiplier
         signed = order.quantity if order.side == Side.BUY else -order.quantity
         fee = px * order.quantity * mult * self.fee_bps / Decimal("10000")
+        if order.side == Side.BUY and px * order.quantity * mult + fee > self.cash:
+            # A cash account cannot spend money it does not have: no implicit margin.
+            ev = OrderEvent(order.client_order_id, None, OrderStatus.REJECTED, Decimal("0"), None, self._clock(),
+                            Environment.PAPER, True, "rejected: insufficient paper cash")
+            self.events.append(ev)
+            return ev
         self.cash -= signed * px * mult + fee
         key = order.instrument
         old = self.positions.get(key)

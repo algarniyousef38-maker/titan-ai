@@ -232,7 +232,7 @@ class GitHub:
             if body is not None:
                 args += ["--input", "-"]
                 inp = json.dumps(body)
-            r = subprocess.run(args, input=inp, capture_output=True, text=True, timeout=60)
+            r = subprocess.run(args, input=inp, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             if r.returncode != 0:
                 raise RuntimeError(f"gh api {method} {path} failed: {r.stderr.strip()[:300]}")
             return json.loads(r.stdout) if r.stdout.strip() else None
