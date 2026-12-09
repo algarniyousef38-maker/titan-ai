@@ -30,3 +30,18 @@ daily on fresh daily bars and never routes to execution.
   positions, strategies, research (6-market matrix, ranking), resources (tokens, workers), log, notifications,
   permissions.
 - Every decision, order and notification is in the append-only SQLite tables in `backend\data\`.
+
+## المشغّل المحلي
+
+المشغّل المحلي (`backend\titan\ops\runner.py`) عامل دائم على جهاز المالك يلتقط أوامر `/titan` وينفّذها على فرع `titan/*` ويفتح PR مسودّة؛ لا يدمج أبدًا. يُشغَّل كمهمة مجدولة في ويندوز. أوامر التحكم (من مجلد `backend`):
+
+| الأمر | الوظيفة |
+|---|---|
+| `python -m titan.ops.runner status` | يطبع حالة المشغّل (JSON): هل هو حي، الوضع، المهمة الحالية، الطابور. |
+| `python -m titan.ops.runner pause` | إيقاف مؤقت: لا يستلم أوامر جديدة (ينشئ ملف `pause`). |
+| `python -m titan.ops.runner resume` | استئناف: يحذف ملفي `pause` و`stop`. |
+| `python -m titan.ops.runner stop` | إيقاف: ينشئ ملف `stop` فيتوقف المشغّل. يُستأنف بـ `resume`. |
+
+الإزالة: `scripts\install-runner.ps1 -Uninstall` (تحذف المهمة المجدولة).
+
+هذه الأوامر لا تمسّ وضع التداول (PAPER فقط) ولا حدود المخاطر ولا مفتاح الإيقاف الطارئ.
