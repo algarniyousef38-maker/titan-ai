@@ -28,4 +28,4 @@ Single source of truth for open work. Ordered by severity, then dependency. Stat
 7. ⏳ US research path (Alpha Vantage key)
 8. ⏳ Saudi data (licence decision)
 9. ⏳ Deploy latest build on owner PC (device session parked)
-10. ⬜ Dependency audit (pip-audit) in CI
+10. ✅ Dependency audit (pip-audit) job in CI
