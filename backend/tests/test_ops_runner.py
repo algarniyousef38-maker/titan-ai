@@ -303,3 +303,21 @@ def test_api_runner_panel_needs_token_and_reports_real_status(tmp_path, monkeypa
         assert j["queue"]["commands"][0]["key"] == "issue#30" and j["healthy"] is True
     finally:
         rt.workforce.shutdown()
+
+
+def test_ack_headline_and_ledger_and_progress(repo, tmp_path):
+    import sqlite3
+    gh = GH()
+    cid, _, body = queued(gh)
+    assert "**تم استلام الأمر من GitHub** — رقم الأمر: `issue#30`" in body and "قيد المعالجة" in body
+    r = make(gh, repo, tmp_path)
+    r.tick()
+    done = gh.comments[cid]["body"]
+    assert done.startswith("**تم تنفيذ الأمر والتحقق منه**")
+    con = sqlite3.connect(tmp_path / "home" / "commands.db")
+    r.tick()
+    assert con.execute("SELECT status FROM command WHERE key='issue#30'").fetchone()[0] == "done"
+    assert {s for (s,) in con.execute("SELECT status FROM transition WHERE key='issue#30'")} >= {"queued", "done"}
+    job = R.Job(1, "k", 1, "l", "b", "titan/k", "w", str(tmp_path), phase="worktree")
+    note = r.progress_note(job, 7)
+    assert "25%" in note and "الآن: Claude" in note and "الاختبارات" in note and "العوائق" in note

@@ -186,7 +186,13 @@ def render_ack(st: CmdState, command: str) -> str:
     """Ack comment. The command is shown in a code block, truncated, so it
     renders as inert text (no mentions, no markdown injection)."""
     snippet = _inert(command.strip())[:600]
+    headline = {"queued": "تم استلام الأمر من GitHub", "in-progress": "تم استلام الأمر من GitHub",
+                "done": "تم تنفيذ الأمر والتحقق منه", "failed": "تعذر التنفيذ", "blocked": "تعذر التنفيذ — يحتاج المالك",
+                "refused": "تعذر التنفيذ — مرفوض"}[st.status]
+    phase = "قيد المعالجة" if st.status in ("queued", "in-progress") else STATUS_AR[st.status]
     lines = [
+        f"**{headline}** — رقم الأمر: `{st.key}` — الوقت: {st.received_at} UTC — الحالة: {phase}",
+        "",
         f"**TITAN · أمر {st.key}** — الحالة: **{STATUS_AR[st.status]}** (`{st.status}`)",
         "",
         f"- الأولوية: `{st.priority}` · النوع: `{st.kind}` · المحاولة: {st.attempt}/{MAX_ATTEMPTS}",

@@ -249,8 +249,32 @@ class Runner:
                 self.start(cand)
         self.report(force=False)
 
+    def ledger(self, cmds) -> None:
+        """Durable command log: current state + every status transition."""
+        import sqlite3
+        con = sqlite3.connect(self.home / "commands.db")
+        try:
+            con.execute("CREATE TABLE IF NOT EXISTS command (key TEXT PRIMARY KEY, issue INT, status TEXT, priority TEXT,"
+                        " kind TEXT, attempt INT, runner TEXT, pr TEXT, tests TEXT, received_at TEXT, updated_at TEXT,"
+                        " source_url TEXT, title TEXT)")
+            con.execute("CREATE TABLE IF NOT EXISTS transition (key TEXT, status TEXT, attempt INT, at TEXT, note TEXT,"
+                        " seen_at TEXT, UNIQUE(key, status, attempt, at))")
+            for st in cmds:
+                con.execute("INSERT OR REPLACE INTO command VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (st.key, st.issue, st.status, st.priority, st.kind, st.attempt, st.runner, st.pr, st.tests,
+                             st.received_at, st.updated_at, st.source_url, st.title))
+                con.execute("INSERT OR IGNORE INTO transition VALUES (?,?,?,?,?,?)",
+                            (st.key, st.status, st.attempt, st.updated_at, st.note[:500], iso()))
+            con.commit()
+        finally:
+            con.close()
+
     def record_queue(self, items) -> None:
         cmds = sorted((st for _, st, _ in items), key=lambda s: s.received_at, reverse=True)
+        try:
+            self.ledger(cmds)
+        except Exception as e:  # noqa: BLE001
+            self.event(f"ledger write failed: {e}", "warn")
         counts = {s: 0 for s in C.STATUSES}
         for st in cmds:
             counts[st.status] += 1
@@ -455,10 +479,24 @@ class Runner:
             if not st or st.status != "in-progress" or st.runner != job.lease:
                 return
             mins = int((now() - C.parse_iso(job.started_at)).total_seconds() // 60) if job.started_at else 0
-            C.update(self.gh, job.comment_id, st, c["body"],
-                     note=f"يعمل على جهاز المالك ({self.name}) · المرحلة التالية بعد: {job.phase} · منذ {mins} دقيقة")
+            C.update(self.gh, job.comment_id, st, c["body"], note=self.progress_note(job, mins))
         self.save_status()
         self.report(force=True)
+
+    PROGRESS = {"claimed": (10, "تجهيز worktree معزول", "Claude يعدّل الكود ويختبره"),
+                "worktree": (25, "Claude يعدّل الكود ويختبره", "فحص المسارات المحمية وتشغيل pytest"),
+                "claude": (60, "فحص المسارات المحمية وتشغيل pytest", "دفع الفرع وفتح PR مسودة"),
+                "verify": (85, "دفع الفرع وفتح PR مسودة", "تسجيل النتيجة")}
+
+    def progress_note(self, job: Job, mins: int) -> str:
+        pct, now_doing, nxt = self.PROGRESS.get(job.phase, (0, job.phase, "—"))
+        done = {"claimed": "استلام الأمر وحجزه", "worktree": "استلام الأمر، تجهيز worktree",
+                "claude": "تجهيز worktree، تعديلات Claude", "verify": "تعديلات Claude، فحص المسارات والاختبارات"}
+        tests = job.tests or "لم تُشغّل بعد"
+        blockers = f"أخطاء مؤقتة {job.retries}/{MAX_PHASE_RETRIES}" if job.retries else "لا يوجد"
+        return (f"تحديث تلقائي ({self.name}، كل {HEARTBEAT_S // 60} دقائق) · أُنجز: {done.get(job.phase, '—')} · "
+                f"الآن: {now_doing} · التقدم التقديري: {pct}% · الاختبارات: {tests} · العوائق: {blockers} · "
+                f"التالي: {nxt} · منذ {mins} دقيقة")
 
     # --------------------------------------------------------------- report
     def report_body(self, last: str = "") -> str:
