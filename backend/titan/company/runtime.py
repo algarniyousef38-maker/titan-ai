@@ -635,8 +635,13 @@ class CompanyRuntime:
             W.submit("compliance.audit", use_cache=False)
             W.submit("exec.health", use_cache=False)
         if self.cycle_no % 60 == 1:
+            def price_options_after_monitoring(monitor):
+                # Cancellation callbacks run under the executor's shutdown lock.
+                if not monitor.cancelled():
+                    W.submit("options.price", use_cache=False, symbol="AAPL")
+
             W.submit("us.monitor", use_cache=False, symbols=US_WATCH).add_done_callback(
-                lambda _f: W.submit("options.price", use_cache=False, symbol="AAPL"))
+                price_options_after_monitoring)
             W.submit("saudi.monitor", use_cache=False)
             W.submit("macro.monitor", use_cache=False)
             W.submit("news.sentiment", use_cache=False)
