@@ -101,6 +101,7 @@ jobs:
           TITAN_REPO: ${{ github.repository }}
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}        # job-scoped token; no extra GitHub App needed
           trigger_phrase: "/titan"
           include_comments_by_actor: "algarniyousef38-maker"
           claude_args: >-
