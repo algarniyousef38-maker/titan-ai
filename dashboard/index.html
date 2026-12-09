@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>TITAN CAPITAL AI</title>
+<script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
+<style>
+:root{--bg:#0b0f17;--panel:#121826;--panel2:#18203a;--line:#243049;--text:#e6ebf5;--mute:#8a96b0;--acc:#4f8cff;
+--ok:#2fbf71;--warn:#e7b43a;--bad:#ef4d5a;--gold:#d8b45a}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);
+font:14px/1.5 "Segoe UI",Tahoma,"Noto Sans Arabic",system-ui,sans-serif}
+a{color:var(--acc)}button{font:inherit;cursor:pointer}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;
+background:#0d1320ee;border-bottom:1px solid var(--line);backdrop-filter:blur(6px)}
+.brand{font-weight:700;letter-spacing:.5px}.brand b{color:var(--gold)}
+.pill{padding:2px 10px;border-radius:99px;font-size:12px;border:1px solid var(--line);color:var(--mute)}
+.pill.paper{color:#9fd3ff;border-color:#2c5a8a}.pill.on{color:#fff;background:var(--bad);border-color:var(--bad)}
+.pill.okp{color:var(--ok);border-color:#1f6e47}
+.sp{flex:1}
+.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 12px}
+.btn:hover{border-color:var(--acc)}
+.kill{background:var(--bad);border:0;color:#fff;font-weight:700;border-radius:10px;padding:8px 16px;
+box-shadow:0 0 0 3px #ef4d5a33}
+.kill.engaged{background:#5a1c22}
+nav{display:flex;gap:4px;overflow-x:auto;padding:8px 16px;border-bottom:1px solid var(--line);background:#0d1320}
+nav button{background:none;border:0;color:var(--mute);padding:6px 12px;border-radius:8px;white-space:nowrap}
+nav button.act{background:var(--panel2);color:var(--text)}
+main{padding:16px;max-width:1400px;margin:0 auto}
+.grid{display:grid;gap:12px}.g4{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.g2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h3{margin:0 0 8px;font-size:13px;color:var(--mute);font-weight:600}
+.big{font-size:26px;font-weight:700}.sub{color:var(--mute);font-size:12px}
+.pos{color:var(--ok)}.neg{color:var(--bad)}.warn{color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+th{color:var(--mute);font-weight:600}
+.mono{font-family:Consolas,ui-monospace,monospace;direction:ltr;unicode-bidi:embed}
+.org-top{display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:14px}
+.node{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 16px;text-align:center}
+.node.owner{border-color:var(--gold)}.vline{width:2px;height:14px;background:var(--line)}
+.depts{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.dept{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;cursor:pointer;
+transition:.15s}.dept:hover{border-color:var(--acc);transform:translateY(-1px)}
+.dept .n{font-size:11px;color:var(--mute)}.dept .t{font-weight:700;margin:2px 0 6px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:6px;background:var(--mute)}
+.dot.ok{background:var(--ok)}.dot.blocked{background:var(--warn)}.dot.error{background:var(--bad)}
+.dot.live{background:var(--acc);box-shadow:0 0 6px var(--acc)}
+.bar{height:6px;background:#0b1222;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+.drawer{position:fixed;inset:0;background:#000a;display:none;z-index:9}
+.drawer .in{position:absolute;inset-block:0;inset-inline-end:0;width:min(720px,100%);background:var(--bg);
+border-inline-start:1px solid var(--line);overflow:auto;padding:16px}
+.drawer.open{display:block}
+.tag{display:inline-block;font-size:11px;padding:1px 8px;border-radius:6px;background:var(--panel2);
+border:1px solid var(--line);margin:2px}
+#login{max-width:420px;margin:12vh auto}
+input{width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text)}
+.note{background:#1c2540;border:1px solid #2c3a66;border-radius:10px;padding:10px;color:#bcd;font-size:13px}
+svg text{fill:var(--mute);font-size:10px}
+.hide{display:none}
+[data-theme=light]{--bg:#f4f6fb;--panel:#ffffff;--panel2:#eef2fb;--line:#d6deee;--text:#152033;--mute:#5d6a85;--acc:#2a64d8}
+[data-theme=light] header,[data-theme=light] nav{background:#ffffffee}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg button{background:var(--panel2);color:var(--mute);border:0;padding:6px 12px}
+.seg button.on{background:var(--acc);color:#fff;font-weight:700}
+.hqbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.hqbar input{width:auto;flex:1;min-width:180px;padding:7px 10px}
+.hqwrap{background:radial-gradient(ellipse at top,var(--panel2),var(--bg));border:1px solid var(--line);border-radius:14px;overflow:hidden;touch-action:pan-y}
+#hq{width:100%;height:min(72vh,760px);display:block;direction:ltr}
+#hq .office{cursor:pointer;outline:none}
+#hq .office .floor{stroke:var(--line);stroke-width:1.2;transition:filter .15s}
+#hq .office:hover .floor,#hq .office:focus .floor{filter:brightness(1.35);stroke:var(--acc);stroke-width:2}
+#hq .office.dim{opacity:.18}
+#hq .wall{fill:var(--panel2);stroke:var(--line)}
+#hq .lbl{fill:var(--text);font-size:11px;font-weight:700;text-anchor:middle;pointer-events:none}
+#hq .lbl2{fill:var(--mute);font-size:9px;text-anchor:middle;pointer-events:none}
+#hq .desk{fill:#2a3555;stroke:#3a4a75}
+[data-theme=light] #hq .desk{fill:#c9d3ea;stroke:#a7b5d6}
+.st-running{fill:#1d4fb3}.st-idle{fill:#1b3b2c}.st-blocked{fill:#4a3a12}.st-error{fill:#4d1c22}.st-never_activated{fill:#1a2133}
+[data-theme=light] .st-running{fill:#bcd3ff}[data-theme=light] .st-idle{fill:#cdeedc}[data-theme=light] .st-blocked{fill:#f6e3b0}
+[data-theme=light] .st-error{fill:#f6c9ce}[data-theme=light] .st-never_activated{fill:#e3e8f3}
+.lamp-running{fill:#4f8cff}.lamp-idle{fill:#2fbf71}.lamp-blocked{fill:#e7b43a}.lamp-error{fill:#ef4d5a}.lamp-never_activated{fill:#6b7690}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.worker.live{animation:pulse 1.2s infinite}
+@media (prefers-reduced-motion:reduce){.worker.live{animation:none}}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:4px;vertical-align:middle}
+.hq3wrap{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#a9c3dc;height:min(74vh,780px);min-height:380px}
+.hq3host{position:absolute;inset:0;outline:none}.hq3host:focus-visible{box-shadow:inset 0 0 0 3px var(--acc)}
+.hq3host canvas{display:block;width:100%;height:100%;touch-action:none}
+.hq3views{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.hq3views .btn.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.hq3outer{position:relative}.hq3ov{position:absolute;inset-inline-start:10px;top:10px;max-width:min(360px,60%);background:#0d1320d9;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;color:#dfe6f3;pointer-events:none}
+.hq3ov b{color:#fff}.hq3ov i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-inline-end:4px;vertical-align:middle}
+.hq3load{position:absolute;inset-inline-end:10px;bottom:10px;background:#0d1320d9;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:12px;color:#dfe6f3}
+.hq3list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.hq3list button{font-size:12px}
+.hq3hint{font-size:12px;color:var(--mute);margin-top:6px}
+@media (max-width:600px){.big{font-size:20px}main{padding:10px}.hq3ov{position:static;max-width:none;margin-top:8px;pointer-events:auto}.hq3wrap{height:62vh;min-height:320px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">TITAN <b>CAPITAL</b> AI</div>
+  <span class="pill paper" id="mode">PAPER</span>
+  <span class="pill" id="runp">…</span>
+  <span class="sp"></span>
+  <span class="seg" role="group" aria-label="Language / اللغة"><button id="langAr" data-lang="ar" lang="ar">العربية</button><button id="langEn" data-lang="en" lang="en">English</button></span>
+  <button class="btn" id="themeBtn" aria-label="theme">◐</button>
+  <button class="btn" id="logoutBtn" data-i="logout">خروج</button>
+  <button class="kill" id="killBtn" data-i="kill">⛔ إيقاف الطوارئ</button>
+</header>
+<nav id="nav"></nav>
+<main>
+  <section id="login" class="card hide">
+    <h2 data-i="login_t">دخول المالك</h2>
+    <p class="sub" data-i="login_s">أدخل رمز المالك الظاهر في نافذة التشغيل على جهازك.</p>
+    <input id="tok" type="password" autocomplete="off">
+    <p><button class="btn" id="loginBtn" data-i="enter">دخول</button> <span id="loginErr" class="neg"></span></p>
+  </section>
+  <div id="app" class="hide"></div>
+</main>
+<div class="drawer" id="drawer"><div class="in" id="drawerIn"></div></div>
+
+<script>
+"use strict";
+const T={
+ ar:{overview:"نظرة عامة",org:"الهيكل التنظيمي",markets:"الأسواق",positions:"الصفقات والمراكز",strategies:"الاستراتيجيات",
+ resources:"الموارد والتوكن",log:"سجل القرارات والأخطاء",notif:"الإشعارات",perms:"الصلاحيات",kill:"⛔ إيقاف الطوارئ",
+ killed:"⛔ الإيقاف مُفعّل — تحرير",logout:"خروج",login_t:"دخول المالك",login_s:"أدخل رمز المالك الظاهر في نافذة التشغيل على جهازك.",
+ enter:"دخول",registered:"الوكلاء المسجلون",active:"نشطون الآن",activated:"فُعّلوا خلال 24 ساعة",tasks:"المهام المنفذة",
+ equity:"قيمة المحفظة الورقية",realized:"ربح/خسارة محققة",unreal:"غير محققة",dd:"التراجع من القمة",day:"أداء اليوم",
+ risk:"المخاطر",kswitch:"إيقاف الطوارئ",on:"مفعّل",off:"غير مفعّل",chairman:"المالك",owner_note:"الإدارات العشرون في السجل الرسمي بلا خطوط تبعية بينها؛ صلاحيات المالك وحده: التداول الحقيقي، تغيير الحدود، تحرير الإيقاف، مفاتيح الوسطاء.",
+ hq:"المقر الافتراضي",search:"ابحث عن إدارة أو مدير أو وظيفة…",zoomin:"تكبير",zoomout:"تصغير",reset:"إعادة الضبط",
+ st_running:"تعمل الآن",st_idle:"خاملة (عملت سابقًا)",st_blocked:"محجوبة (نقص بيانات/مفتاح)",st_error:"خطأ في آخر مهمة",st_never_activated:"لم تُفعَّل بعد",
+ hq_note:"المكاتب والأثاث والشخصيات للتوضيح فقط. الحالة والأضواء والحركة مأخوذة من نشاط مُقاس فعلًا عبر الـAPI، ولا يُعرض أي نشاط غير مُسجَّل. كل التداول ورقي.",
+ unavailable:"غير متاح",functions:"الوظائف",models:"النماذج المستخدمة (موثّقة)",queued:"في الانتظار",lastact:"آخر نشاط",parent:"الوحدة الأعلى",
+ owner_direct:"المالك (لا توجد تبعية أخرى في السجل)",state:"الحالة",decisions:"قرارات مرتبطة",running_now:"يعملون الآن",errors:"أخطاء",workers_shown:"شخصيات تمثّل الوكلاء النشطين فعلًا (حد أقصى 8)",
+ theme:"المظهر",
+ manager:"المدير",mission:"المهمة",roles:"الأدوار",auth:"الصلاحيات",kpis:"مؤشرات الأداء",agents:"الوكلاء",recent:"آخر المهام",
+ symbol:"الرمز",qty:"الكمية",avg:"متوسط الدخول",mark:"السعر الحالي",upnl:"ربح غير محقق",stop:"وقف",take:"هدف",
+ orders:"سجل الأوامر",none:"لا يوجد",status:"الحالة",time:"الوقت",side:"الجهة",price:"السعر",reasons:"أسباب الرفض",
+ brokers:"حالة الاتصال بالوسطاء",quotes:"الأسعار الحية",forecast:"التنبؤ",version:"الإصدار",params:"المعاملات",metrics:"النتائج",
+ simulated:"محاكاة",paper_note:"وضع تداول ورقي: كل الأوامر محاكاة ولا يوجد أي اتصال تنفيذ حقيقي. التداول الحقيقي يحتاج موافقتك الصريحة.",
+ confirm_kill:"تفعيل إيقاف الطوارئ؟ سيمنع أي صفقة جديدة.",flatten:"وأغلق كل المراكز الورقية أيضًا؟",
+ release_prompt:"لتحرير الإيقاف أعد إدخال رمز المالك:",cycle:"دورة",lastcycle:"آخر دورة",tokens:"التوكن",
+ caps:"الحدود المعتمدة",planning:"رأس المال المخطط",options:"سقف الأوبشن",alloc:"المخصص الورقي",withdraw:"السحب والتحويل",
+ forbidden:"ممنوع",research:"مختبر الأبحاث",hyp:"الفرضية",verdict:"النتيجة",holdout:"بيانات الاختبار المحجوزة",runlab:"تشغيل التجارب الآن",lab_note:"بحث فقط: لا تُرسل أي إشارة من المختبر إلى التنفيذ. النتائج على بيانات سابقة ولا تضمن أداءً مستقبليًا.",evidence:"الأدلة التشغيلية",venue:"جهة التنفيذ",recon:"المطابقة",unknown:"أوامر مجهولة النتيجة",
+ datasrc:"مصدر البيانات",fn_ok:"وظائف تعمل",fn_blocked:"وظائف محجوبة",fn_none:"لم تعمل بعد",
+ polled:"الوقف والهدف يُفحصان كل دورة (ليسا أوامر قائمة لدى الوسيط). الأرباح محاكاة بعد خصم رسوم مقدّرة.",owner_only:"للمالك فقط",never:"ممنوع دائمًا",perm:"الصلاحية",dept:"الإدارة",report:"تقرير الإدارة التنفيذية",
+ hq3_3d:"ثلاثي الأبعاد",hq3_2d:"ثنائي الأبعاد",hq3_exterior:"المبنى من الخارج",hq3_lobby:"اللوبي والاستقبال",hq3_hall:"قاعة هيئة المراجعة الخماسية",
+ hq3_floor:"الطابق",hq3_floor_g:"الطابق الأرضي",hq3_directory:"دليل المبنى",hq3_session:"الجلسة",hq3_feed:"البيانات",
+ hq3_s_open:"مفتوحة",hq3_s_closed:"مغلقة",hq3_s_calendar_incomplete:"تقويم العطل غير مكتمل (غير قابل للتداول)",
+ hq3_f_ok:"تعمل",hq3_f_stale:"متأخرة (انقطاع)",hq3_f_error:"انقطاع البيانات",hq3_f_no_data_yet:"لم تصل بيانات بعد",hq3_f_delayed_eod:"إغلاق يومي متأخر",hq3_f_not_configured:"غير مهيأ",
+ hq3_m_open:"السوق مفتوح",hq3_m_closed:"السوق مغلق",hq3_m_data_outage:"انقطاع البيانات",hq3_m_not_configured:"الاتصال غير مهيأ",
+ hq3_no_review:"لا توجد مراجعة مسجلة بعد",hq3_no_review_s:"تظهر الهيئة هنا فقط عند وجود قرار مسجل",hq3_last_review:"آخر مراجعة",hq3_approved:"معتمد",hq3_rejected:"مرفوض",
+ hq3_yes:"موافقة",hq3_no:"اعتراض",hq3_vote_yes:"موافقة",hq3_vote_no:"اعتراض",hq3_empty_seat:"مقعد شاغر",hq3_more_ev:"طلب أدلة إضافية",
+ hq3_more_ev_na:"غير مهيأ في النظام (الهيئة تسجل موافقة/اعتراض فقط)",hq3_lens:"زاوية المراجعة",hq3_notes:"المبررات",hq3_veto:"حق نقض",hq3_reviewers:"المراجعون (كُشفوا بعد القرار)",
+ hq3_proposal:"المقترح",hq3_source:"مصدر البيانات",hq3_updated:"آخر تحديث",hq3_agent:"وكيل",hq3_running:"يعمل الآن",hq3_recent:"أنهى مهمة",hq3_function:"الوظيفة",
+ hq3_people:"الشخصيات = وكلاء سجّلوا مهمة خلال آخر {m} دقيقة فقط",hq3_loading:"تحميل الشخصيات",hq3_ready:"الشخصيات جاهزة",hq3_err:"تعذر تحميل الشخصيات",
+ hq3_keys:"لوحة المفاتيح: 0 اللوبي · 1-4 الطوابق · E الخارج · R قاعة المراجعة · الأسهم للدوران · Esc رجوع",hq3_reduce:"تقليل الحركة",
+ hq3_nowebgl:"المتصفح لا يدعم WebGL — عرض ثنائي الأبعاد",hq3_offices:"مكاتب هذا الطابق",hq3_blockers:"الأخطاء والعوائق",hq3_market:"السوق المرتبط",
+ hq3_note:"المبنى والأثاث توضيحيان. الإضاءة والحالة من بيانات مُقاسة؛ الأسواق من التقويم المعتمد؛ لا يظهر أي شخص إلا لوكيل سجّل نشاطًا فعليًا.",cmds:"الأوامر والوكلاء",runner:"المشغّل المحلي",healthy:"يعمل",unhealthy:"متوقف أو لا يستجيب",notcfg:"غير مهيأ — المشغّل لم يُثبَّت على هذا الجهاز (scripts\install-runner.ps1)",mode:"الوضع",lastpoll:"آخر فحص",nextpoll:"الفحص التالي",curjob:"المهمة الحالية",phase:"آخر مرحلة مكتملة",events:"سجل الأحداث",logtail:"آخر سطور السجل",cmd:"الأمر",prio:"الأولوية",kind:"النوع",attempt:"المحاولة",runnerid:"المنفّذ",tests_t:"الاختبارات",updated:"آخر تحديث"},
+ en:{overview:"Overview",org:"Org chart",markets:"Markets",positions:"Trades & positions",strategies:"Strategies",
+ resources:"Resources & tokens",log:"Decisions & errors",notif:"Notifications",perms:"Permissions",kill:"⛔ EMERGENCY STOP",
+ killed:"⛔ STOP ENGAGED — release",logout:"Log out",login_t:"Owner login",login_s:"Enter the owner token shown in the launcher window on your PC.",
+ enter:"Enter",registered:"Registered agents",active:"Active now",activated:"Activated (24h)",tasks:"Tasks done",
+ equity:"Paper portfolio value",realized:"Realized P&L",unreal:"Unrealized",dd:"Drawdown from peak",day:"Today",
+ risk:"Risk",kswitch:"Kill switch",on:"ENGAGED",off:"off",chairman:"Owner",owner_note:"The 20 canonical departments have no reporting lines between them; owner-only powers: live trading, limit changes, releasing the stop, broker keys.",
+ hq:"Virtual HQ",search:"Search unit, manager or function…",zoomin:"Zoom in",zoomout:"Zoom out",reset:"Reset",
+ st_running:"Running now",st_idle:"Idle (has run)",st_blocked:"Blocked (missing data/key)",st_error:"Error on last task",st_never_activated:"Never activated",
+ hq_note:"Offices, furniture and figures are illustrative. Status, lights and motion come only from measured API activity; nothing unrecorded is shown. All trading is paper.",
+ unavailable:"unavailable",functions:"Functions",models:"Models used (verified)",queued:"Queued",lastact:"Last activity",parent:"Parent unit",
+ owner_direct:"Owner (no other reporting line in the registry)",state:"State",decisions:"Related decisions",running_now:"Running now",errors:"Errors",workers_shown:"Figures represent agents actually running (max 8)",
+ theme:"Theme",
+ manager:"Manager",mission:"Mission",roles:"Roles",auth:"Authorities",kpis:"KPIs",agents:"Agents",recent:"Recent tasks",
+ symbol:"Symbol",qty:"Qty",avg:"Avg entry",mark:"Mark",upnl:"Unrealized",stop:"Stop",take:"Target",
+ orders:"Order log",none:"None",status:"Status",time:"Time",side:"Side",price:"Price",reasons:"Reject reasons",
+ brokers:"Broker connections",quotes:"Live quotes",forecast:"Forecast",version:"Version",params:"Params",metrics:"Results",
+ simulated:"simulated",paper_note:"Paper mode: every order is simulated and there is no live execution connection. Live trading needs your explicit approval.",
+ confirm_kill:"Engage emergency stop? No new trades will open.",flatten:"Also close all paper positions?",
+ release_prompt:"Re-enter the owner token to release the stop:",cycle:"Cycle",lastcycle:"Last cycle",tokens:"Tokens",
+ caps:"Approved caps",planning:"Planning capital",options:"Options cap",alloc:"Paper allocation",withdraw:"Withdrawals & transfers",
+ forbidden:"blocked",research:"Research lab",hyp:"Hypothesis",verdict:"Verdict",holdout:"Untouched holdout",runlab:"Run experiments now",lab_note:"Research only: no lab signal is routed to execution. Results are historical and do not guarantee future performance.",evidence:"Operational evidence",venue:"Execution venue",recon:"Reconciliation",unknown:"unknown orders",
+ datasrc:"Market data",fn_ok:"Functions working",fn_blocked:"Functions blocked",fn_none:"Not run yet",
+ polled:"Stops/targets are polled each cycle (not resting broker orders). P&L is simulated, net of modelled fees.",owner_only:"Owner only",never:"Never allowed",perm:"Permission",dept:"Department",report:"Executive Office report",
+ hq3_3d:"3D",hq3_2d:"2D",hq3_exterior:"Exterior",hq3_lobby:"Lobby & reception",hq3_hall:"Five-reviewer board hall",
+ hq3_floor:"Floor",hq3_floor_g:"Ground floor",hq3_directory:"Building directory",hq3_session:"Session",hq3_feed:"Data",
+ hq3_s_open:"open",hq3_s_closed:"closed",hq3_s_calendar_incomplete:"holiday calendar incomplete (not tradable)",
+ hq3_f_ok:"ok",hq3_f_stale:"stale (outage)",hq3_f_error:"data outage",hq3_f_no_data_yet:"no data yet",hq3_f_delayed_eod:"delayed end-of-day",hq3_f_not_configured:"not configured",
+ hq3_m_open:"Market open",hq3_m_closed:"Market closed",hq3_m_data_outage:"Data outage",hq3_m_not_configured:"Connection not configured",
+ hq3_no_review:"No review recorded yet",hq3_no_review_s:"The board appears only when a decision is recorded",hq3_last_review:"Last review",hq3_approved:"Approved",hq3_rejected:"Rejected",
+ hq3_yes:"approve",hq3_no:"object",hq3_vote_yes:"Approve",hq3_vote_no:"Object",hq3_empty_seat:"Empty seat",hq3_more_ev:"Request more evidence",
+ hq3_more_ev_na:"not configured (the board records approve/reject only)",hq3_lens:"Lens",hq3_notes:"Reasons",hq3_veto:"veto",hq3_reviewers:"Reviewers (revealed after the decision)",
+ hq3_proposal:"Proposal",hq3_source:"Data source",hq3_updated:"Last update",hq3_agent:"Agent",hq3_running:"running now",hq3_recent:"finished a task",hq3_function:"Function",
+ hq3_people:"Figures = agents that logged a task in the last {m} minutes only",hq3_loading:"Loading figures",hq3_ready:"Figures ready",hq3_err:"Could not load figures",
+ hq3_keys:"Keys: 0 lobby · 1-4 floors · E exterior · R review hall · arrows orbit · Esc back",hq3_reduce:"Reduce motion",
+ hq3_nowebgl:"WebGL not available — showing 2D",hq3_offices:"Offices on this floor",hq3_blockers:"Errors & blockers",hq3_market:"Linked market",
+ hq3_note:"Building and furniture are illustrative. Lights and status come from measured data; markets from the approved calendar; a person appears only for an agent with recorded activity.",cmds:"Commands & agents",runner:"Local runner",healthy:"running",unhealthy:"stopped or not responding",notcfg:"not configured — runner not installed on this PC (scripts\install-runner.ps1)",mode:"Mode",lastpoll:"Last poll",nextpoll:"Next poll",curjob:"Current job",phase:"Last completed phase",events:"Events",logtail:"Log tail",cmd:"Command",prio:"Priority",kind:"Kind",attempt:"Attempt",runnerid:"Runner",tests_t:"Tests",updated:"Updated"}};
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},
+ del(k){try{localStorage.removeItem(k)}catch(e){}}};
+// v2 preference: Arabic by default. The legacy "lang" key (which could pin English forever) is dropped once;
+// only an explicit click stores a choice under "titan.lang".
+function initLang(){const v=store.get("titan.lang");if(v==="ar"||v==="en")return v;
+ if(v!==null)store.del("titan.lang");store.del("lang");return "ar"}
+let L=initLang(), TOKEN=sessionStorage.getItem("tok")||"", TAB=new URLSearchParams(location.search).get("t")||"overview", D={};
+const $=s=>document.querySelector(s), t=k=>T[L][k]||k;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num=(x,d=2)=>x==null?"—":Number(x).toLocaleString(L==="ar"?"ar-SA":"en-US",{maximumFractionDigits:d,minimumFractionDigits:0});
+const pct=(x,d=2)=>x==null?"—":(x>=0?"+":"")+(x*100).toFixed(d)+"%";
+const cls=x=>x>0?"pos":x<0?"neg":"";
+const ftime=s=>s?new Date(s).toLocaleString(L==="ar"?"ar-SA":"en-GB",{hour12:false}):"—";
+
+async function api(p,opt={}){const r=await fetch(p,{...opt,headers:{"X-Titan-Token":TOKEN,"Content-Type":"application/json"}});
+ if(r.status===401){showLogin();throw new Error("401")} if(!r.ok) throw new Error(await r.text()); return r.json()}
+
+function applyLang(){document.documentElement.lang=L;document.documentElement.dir=L==="ar"?"rtl":"ltr";
+ $("#langAr").classList.toggle("on",L==="ar");$("#langEn").classList.toggle("on",L==="en");
+ $("#langAr").setAttribute("aria-pressed",L==="ar");$("#langEn").setAttribute("aria-pressed",L==="en");
+ document.querySelectorAll("[data-i]").forEach(e=>e.textContent=t(e.dataset.i));
+ const tabs=["overview","hq","org","markets","positions","strategies","research","resources","log","notif","perms","cmds"];
+ $("#nav").innerHTML=tabs.map(k=>`<button data-tab="${k}" class="${k===TAB?"act":""}">${t(k)}</button>`).join("");
+ render()}
+document.querySelectorAll(".seg button").forEach(b=>b.onclick=()=>{L=b.dataset.lang;store.set("titan.lang",L);applyLang()});
+let TH=store.get("titan.theme")==="light"?"light":"dark";document.documentElement.dataset.theme=TH;
+$("#themeBtn").onclick=()=>{TH=TH==="dark"?"light":"dark";document.documentElement.dataset.theme=TH;store.set("titan.theme",TH)};
+$("#nav").onclick=e=>{const b=e.target.closest("button");if(!b)return;TAB=b.dataset.tab;applyLang();load()};
+$("#logoutBtn").onclick=()=>{sessionStorage.removeItem("tok");TOKEN="";showLogin()};
+$("#loginBtn").onclick=async()=>{TOKEN=$("#tok").value.trim();try{await api("/api/overview");sessionStorage.setItem("tok",TOKEN);
+ $("#login").classList.add("hide");$("#app").classList.remove("hide");load()}catch(e){$("#loginErr").textContent="✗"}};
+function showLogin(){$("#login").classList.remove("hide");$("#app").classList.add("hide")}
+$("#drawer").onclick=e=>{if(e.target.id==="drawer")$("#drawer").classList.remove("open")};
+
+$("#killBtn").onclick=async()=>{
+ if(D.ov&&D.ov.risk.kill_switch){const tk=prompt(t("release_prompt"));if(!tk)return;
+  try{await api("/api/kill/release",{method:"POST",body:JSON.stringify({token:tk})})}catch(e){alert("✗")} return load()}
+ if(!confirm(t("confirm_kill")))return; const fl=confirm(t("flatten"));
+ await api("/api/kill",{method:"POST",body:JSON.stringify({reason:"owner pressed emergency stop",flatten:fl})}); load()};
+
+async function load(){
+ try{
+  D.ov=await api("/api/overview");
+  if(TAB==="hq"&&HQM==="3d"){[D.org,D.hq]=await Promise.all([api("/api/org"),api("/api/hq")])}
+  const need={hq:["/api/org","org"],org:["/api/departments","dept"],markets:["/api/markets","mk"],positions:["/api/positions","pos"],
+   strategies:["/api/strategies","st"],research:["/api/research","rs"],resources:["/api/resources","res"],log:["/api/log","log"],notif:["/api/notifications","nt"],
+   perms:["/api/permissions","pm"],cmds:["/api/runner","rn"]}[TAB];
+  if(TAB==="overview"){[D.eq,D.dept,D.rep,D.pos]=await Promise.all([api("/api/equity"),api("/api/departments"),api("/api/report"),api("/api/positions")])}
+  else if(need&&!(TAB==="hq"&&HQM==="3d")) D[need[1]]=await api(need[0]);
+  if(TAB==="perms") D.dept=await api("/api/departments");
+  render();
+ }catch(e){if(e.message!=="401")console.error(e)}
+}
+
+function header(){const o=D.ov;if(!o)return;
+ const k=o.risk.kill_switch;const b=$("#killBtn");b.textContent=k?t("killed"):t("kill");b.classList.toggle("engaged",k);
+ $("#runp").textContent=`${t("cycle")} #${o.cycle} · ${o.running?"●":"○"}`;$("#runp").className="pill "+(o.running?"okp":"")}
+
+function spark(rows){if(!rows||rows.length<2)return `<p class="sub">${t("none")}</p>`;
+ const w=600,h=140,p=24,v=rows.map(r=>r.equity_sar),mn=Math.min(...v),mx=Math.max(...v),rg=(mx-mn)||1;
+ const pts=v.map((y,i)=>`${p+i*(w-2*p)/(v.length-1)},${h-p-(y-mn)*(h-2*p)/rg}`).join(" ");
+ const up=v[v.length-1]>=v[0];
+ return `<svg viewBox="0 0 ${w} ${h}" width="100%" preserveAspectRatio="none" style="direction:ltr">
+ <polyline fill="none" stroke="${up?"#2fbf71":"#ef4d5a"}" stroke-width="2" points="${pts}"/>
+ <text x="${p}" y="12">${num(mx)}</text><text x="${p}" y="${h-6}">${num(mn)}</text>
+ <text x="${w-p-90}" y="${h-6}">${esc(ftime(rows[rows.length-1].ts))}</text></svg>`}
+
+function render(){header();const a=$("#app");if(!D.ov){return}
+ const o=D.ov,r=o.risk,ag=o.agents;let h=`<p class="note">${t("paper_note")}</p>`;
+ if(TAB==="overview"){
+  h+=`<div class="grid g4">
+  <div class="card"><h3>${t("registered")}</h3><div class="big">${num(ag.registered,0)}</div><div class="sub">20 ${L==="ar"?"إدارة":"departments"}</div></div>
+  <div class="card"><h3>${t("active")}</h3><div class="big">${num(ag.active_now,0)}</div><div class="sub">max ${ag.max_concurrent} · peak ${ag.peak_concurrent}</div></div>
+  <div class="card"><h3>${t("activated")}</h3><div class="big">${num(ag.activated_24h,0)}</div><div class="sub">${t("tasks")}: ${num(ag.tasks_total,0)}</div></div>
+  <div class="card"><h3>${t("equity")} (SAR)</h3><div class="big">${num(r.equity_sar)}</div><div class="sub">${t("day")}: <span class="${cls(r.day_pnl_pct)}">${pct(r.day_pnl_pct)}</span></div></div>
+  <div class="card"><h3>${t("realized")} (SAR)</h3><div class="big ${cls(o.pnl.realized_sar)}">${num(o.pnl.realized_sar)}</div><div class="sub">${o.pnl.closed_trades} trades · win ${o.pnl.win_rate==null?"—":pct(o.pnl.win_rate,0)}</div></div>
+  <div class="card"><h3>${t("unreal")} (SAR)</h3><div class="big ${cls(o.pnl.unrealized_sar)}">${num(o.pnl.unrealized_sar)}</div><div class="sub">${(D.pos?.positions||[]).length} ${L==="ar"?"مراكز":"positions"}</div></div>
+  <div class="card"><h3>${t("dd")}</h3><div class="big ${r.drawdown_pct>0.05?"neg":""}">${pct(-r.drawdown_pct)}</div><div class="sub">limit ${pct(-r.limits.max_drawdown_pct,0)}</div></div>
+  <div class="card"><h3>${t("kswitch")}</h3><div class="big ${r.kill_switch?"neg":"pos"}">${r.kill_switch?t("on"):t("off")}</div><div class="sub">${esc(r.kill_reason||"")}</div></div>
+  </div><div class="grid g2" style="margin-top:12px">
+  <div class="card"><h3>${t("equity")}</h3>${spark(D.eq)}</div>
+  <div class="card"><h3>${t("caps")}</h3><table>
+   <tr><td>${t("planning")}</td><td class="mono">${num(o.caps.planning_capital_sar,0)} SAR</td></tr>
+   <tr><td>${t("alloc")}</td><td class="mono">${num(o.caps.paper_allocation_sar,0)} SAR</td></tr>
+   <tr><td>${t("options")}</td><td class="mono">${num(o.caps.options_max_sar,0)} SAR</td></tr>
+   <tr><td>${t("withdraw")}</td><td class="neg">${t("forbidden")}</td></tr>
+   <tr><td>risk/trade · daily loss</td><td class="mono">${pct(r.limits.risk_per_trade_pct)} · ${pct(r.limits.daily_loss_limit_pct)}</td></tr></table></div>
+  </div>
+  ${(()=>{const e=o.evidence;if(!e)return "";const ok=v=>v?'<span class="pos">✓</span>':'<span class="neg">✗</span>';
+   return `<div class="card" style="margin-top:12px"><h3>${t("evidence")}</h3><table>
+   <tr><td>${t("venue")}</td><td>${esc(e.venue)} ${ok(e.venue_ok)} ${esc(e.venue_error||"")}</td></tr>
+   <tr><td>${t("recon")}</td><td>${ok(e.reconciliation_ok)} · ${t("unknown")}: ${e.unknown_orders}</td></tr>
+   <tr><td>${t("datasrc")}</td><td class="mono">${esc(e.market_data.source||"—")} · ${ftime(e.market_data.last_ok)}</td></tr>
+   <tr><td>${t("strategies")}</td><td>${esc(e.strategy.name)} v${e.strategy.version} · auto-promotion: ${e.strategy.auto_promotion?"on":"off"}</td></tr>
+   <tr><td>${t("fn_ok")} (${e.functions_working.length})</td><td class="sub mono">${esc(e.functions_working.join(", "))}</td></tr>
+   <tr><td>${t("fn_blocked")} (${e.functions_blocked.length})</td><td class="sub mono warn">${esc(e.functions_blocked.join(", "))}</td></tr>
+   <tr><td>${t("fn_none")} (${e.functions_not_run.length})</td><td class="sub mono">${esc(e.functions_not_run.join(", "))}</td></tr>
+   <tr><td colspan=2 class="sub">${t("polled")}</td></tr></table></div>`})()}
+  <div class="card" style="margin-top:12px"><h3>${t("lastcycle")}</h3><pre class="mono" style="white-space:pre-wrap;margin:0;font-size:12px">${esc(JSON.stringify(o.last_cycle,null,1))}</pre></div>
+  <div class="card" style="margin-top:12px"><h3>${t("report")}</h3>${D.rep?.summary_llm?.text?`<p>${esc(D.rep.summary_llm.text)}</p>`:""}
+  <pre class="mono" style="white-space:pre-wrap;margin:0;font-size:12px">${esc(JSON.stringify({...D.rep,summary_llm:undefined,agents:undefined},null,1))}</pre></div>`;
+ }
+ if(TAB==="hq"&&D.org){h+=hqModeBar()+(HQM==="3d"?hq3View():hqView(D.org))}
+ if(TAB==="org"){const ds=D.dept||[];const mx=Math.max(1,...ds.map(d=>d.tasks));
+  h+=`<div class="org-top"><div class="node owner">👑 ${t("chairman")}</div><div class="vline"></div>
+  <p class="sub" style="max-width:720px;text-align:center;margin:0">${t("owner_note")}</p></div><div class="depts">`+
+  ds.map(d=>`<div class="dept" data-k="${d.key}"><div class="n">#${d.num} · ${esc(L==="ar"?d.manager_ar:d.manager_en)}</div>
+   <div class="t"><span class="dot ${d.active_now?"live":esc(d.last_status||"")}"></span>${esc(L==="ar"?d.ar:d.en)}</div>
+   <div class="sub">${t("registered")}: <b>${num(d.registered,0)}</b> · ${t("activated")}: <b>${num(d.activated,0)}</b></div>
+   <div class="sub">${t("tasks")}: ${num(d.tasks,0)} · errors: ${d.errors}</div>
+   <div class="bar"><i style="width:${Math.round(100*d.tasks/mx)}%"></i></div>
+   <div class="sub" style="margin-top:6px;min-height:36px">${esc((d.last_summary||"").slice(0,110))}</div></div>`).join("")+`</div>`;
+ }
+ if(TAB==="markets"){const m=D.mk;if(m){
+  h+=`<div class="card"><h3>${t("brokers")}</h3><table>${Object.entries(m.brokers).map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td>${esc(v)}</td></tr>`).join("")}</table></div>
+  <div class="card" style="margin-top:12px"><h3>${t("quotes")} — ${esc(m.crypto.source||"")}</h3>${m.crypto.last_error?`<p class="neg">${esc(m.crypto.last_error)}</p>`:""}
+  <table><tr><th>${t("symbol")}</th><th>bid</th><th>ask</th><th>spread bps</th><th>${t("forecast")} (24 bars)</th><th>data</th><th>${t("time")}</th></tr>
+  ${Object.entries(m.crypto.quotes).map(([s,q])=>{const f=m.crypto.forecasts[s]||{},bq=m.crypto.bars_quality[s]||{};
+   return `<tr><td><b>${s}</b></td><td class="mono">${num(q.bid,4)}</td><td class="mono">${num(q.ask,4)}</td><td>${q.spread_bps.toFixed(2)}</td>
+   <td>${f.vol_horizon!=null?`vol ${pct(f.vol_horizon)} · drift <span class="${cls(f.expected_move_pct)}">${(f.expected_move_pct||0).toFixed(2)}%</span> · hit ${f.direction_hit_rate==null?"—":pct(f.direction_hit_rate,0)}`:"—"}</td>
+   <td>${bq.ok?"✓":`<span class="warn">${esc(bq.issue||"")}</span>`}</td><td>${ftime(q.ts)}</td></tr>`}).join("")}</table></div>
+  <div class="card" style="margin-top:12px"><h3>US — ${esc(m.us.source)}</h3>${m.us.last_error?`<p class="warn">${esc(m.us.last_error)}</p>`:""}
+  <table>${Object.entries(m.us.last).map(([s,v])=>`<tr><td><b>${s}</b></td><td class="mono">${num(v.close)}</td><td>${v.date}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>`}}
+ if(TAB==="positions"){const p=D.pos;if(p){
+  h+=`<div class="card"><h3>${t("positions")}</h3><table><tr><th>${t("symbol")}</th><th>${t("qty")}</th><th>${t("avg")}</th><th>${t("mark")}</th><th>${t("upnl")} SAR</th><th>${t("stop")}</th><th>${t("take")}</th></tr>
+  ${p.positions.map(x=>`<tr><td><b>${x.symbol}</b></td><td class="mono">${x.qty}</td><td class="mono">${num(x.avg,4)}</td><td class="mono">${num(x.mark,4)}</td>
+  <td class="${cls(x.upnl_sar)}">${num(x.upnl_sar)}</td><td class="mono">${num(x.stop,4)}</td><td class="mono">${num(x.take,4)}</td></tr>`).join("")||`<tr><td colspan=7>${t("none")}</td></tr>`}</table></div>
+  <div class="card" style="margin-top:12px"><h3>${t("orders")} (${t("simulated")})</h3><table><tr><th>${t("time")}</th><th>${t("symbol")}</th><th>${t("side")}</th><th>${t("qty")}</th><th>${t("price")}</th><th>${t("status")}</th><th>${t("reasons")}</th></tr>
+  ${p.orders.map(x=>`<tr><td>${ftime(x.ts)}</td><td>${x.symbol}</td><td>${x.side}/${x.intent}</td><td class="mono">${x.qty}</td><td class="mono">${num(x.price,4)}</td>
+  <td class="${x.risk_approved?"pos":"neg"}">${x.status}</td><td class="sub">${esc(x.reasons)}</td></tr>`).join("")||`<tr><td colspan=7>${t("none")}</td></tr>`}</table></div>`}}
+ if(TAB==="strategies"){h+=`<div class="card"><h3>${t("strategies")} — trend_rsi</h3><table><tr><th>${t("version")}</th><th>${t("status")}</th><th>${t("params")}</th><th>${t("metrics")}</th><th>${t("time")}</th></tr>
+  ${(D.st||[]).map(s=>`<tr><td>v${s.version}</td><td class="${s.status==="champion"?"pos":s.status==="rejected"||s.status==="rolled_back"?"neg":""}">${s.status}</td>
+  <td class="mono sub">${esc(Object.entries(s.params).map(([k,v])=>k+"="+v).join(" "))}</td>
+  <td class="mono sub">${esc(Object.entries(s.metrics).map(([k,v])=>k+"="+(typeof v==="number"?v.toFixed(3):v)).join(" "))}</td><td>${ftime(s.ts)}<div class="sub">${esc(s.note)}</div></td></tr>`).join("")}</table></div>`}
+ if(TAB==="research"&&D.rs){const R=D.rs;const last={};R.experiments.forEach(e=>{if(!last[e.hypothesis])last[e.hypothesis]=e});
+  const vc=v=>v==="supported"?"pos":v==="not_supported"?"neg":"warn";
+  h+=`<p class="note">${t("lab_note")}</p><p><button class="btn" id="runLab">${t("runlab")}</button></p>
+  <div class="card"><h3>${t("research")}</h3><table><tr><th>${t("hyp")}</th><th>${t("verdict")}</th><th>${t("holdout")}</th><th>buy&hold</th><th>stress (fees×2 / delay)</th><th>trials</th></tr>
+  ${R.catalog.map(c=>{const e=last[c.key];const ho=e?.holdout||{};const bh=e?.baselines?.buy_hold||{};
+   return `<tr><td><b>${esc(L==="ar"?c.ar:c.en)}</b><div class="sub">${esc(c.assumptions)}</div><div class="sub">✗ ${esc(c.falsify)}</div>
+   <a class="sub" href="${esc(c.source)}" target="_blank" rel="noopener noreferrer">source</a>${c.tradable_now?"":` <span class="tag">research-only</span>`}</td>
+   <td class="${vc(e?.verdict)}">${esc(e?.verdict||(c.available?"not run":"unavailable"))}</td>
+   <td class="mono sub">${ho.sharpe!=null?`Sharpe ${ho.sharpe.toFixed(2)} · ret ${pct(ho.total)} · DD ${pct(-ho.max_dd)} · n=${ho.n} · t=${(ho.t_stat||0).toFixed(2)}/${(ho.t_needed_after_trials||0).toFixed(2)}`:"—"}</td>
+   <td class="mono sub">${bh.sharpe!=null?`Sharpe ${bh.sharpe.toFixed(2)} · ${pct(bh.total)}`:"—"}</td>
+   <td class="mono sub">${e?.stress?.fees_x2!=null?`${e.stress.fees_x2.toFixed(2)} / ${e.stress.delay_1_bar.toFixed(2)}`:"—"}</td><td>${e?.trials??"—"}</td></tr>`}).join("")}</table></div>
+  <div class="card" style="margin-top:12px"><h3>${L==="ar"?"مصفوفة الأسواق":"Market evidence matrix"}</h3><table>
+  <tr><th>${L==="ar"?"السوق":"Market"}</th><th>data</th><th>execution</th><th>costs</th><th>${t("hyp")}</th></tr>
+  ${(R.markets||[]).map(m=>`<tr><td><b>${esc(L==="ar"?m.ar:m.en)}</b></td><td class="sub ${m.data.startsWith("available")?"pos":"warn"}">${esc(m.data)}</td><td class="sub">${esc(m.execution)}</td><td class="sub">${esc(m.costs)}</td><td class="sub mono">${esc(m.hypotheses.join(", ")||"—")}</td></tr>`).join("")}</table></div>
+  <div class="card" style="margin-top:12px"><h3>${L==="ar"?"ترتيب المرشحين حسب الدليل":"Candidates ranked by evidence"}</h3><table>
+  <tr><th>#</th><th>${t("hyp")}</th><th>${t("verdict")}</th><th>CI95 low (ann.)</th><th>Sharpe</th><th>t / needed</th><th>B&H</th><th>vs B&H CI95 low</th><th>mode</th><th>Sortino</th><th>paper?</th></tr>
+  ${(R.ranking||[]).map((r,i)=>`<tr><td>${i+1}</td><td class="mono">${esc(r.hypothesis)}</td><td>${esc(r.verdict)}</td><td class="mono">${r.ci_low==null?"—":pct(r.ci_low)}</td><td class="mono">${r.sharpe==null?"—":r.sharpe.toFixed(2)}</td><td class="mono">${r.t==null?"—":r.t.toFixed(2)+" / "+r.t_needed.toFixed(2)}</td><td class="mono">${r.bh_sharpe==null?"—":r.bh_sharpe.toFixed(2)}</td><td class="mono">${r.ex_low==null?"—":pct(r.ex_low)}</td><td>${esc(r.mode||"")}</td><td class="mono">${r.sortino==null?"—":r.sortino.toFixed(2)}</td><td class="${r.paper_eligible?"pos":"neg"}">${r.paper_eligible?"yes":"no"}</td></tr>`).join("")}</table></div>
+  <div class="card" style="margin-top:12px"><h3>Datasets</h3><table>${R.datasets.map(d=>`<tr><td class="mono">${d.hash}</td><td>${esc(d.source)}</td><td>${d.interval} · ${d.bars} bars · gaps ${d.gaps}</td><td>${ftime(d.start)} → ${ftime(d.end)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>`}
+ if(TAB==="resources"&&D.res){const x=D.res;
+  h+=`<div class="grid g4"><div class="card"><h3>Workers</h3><div class="big">${x.workers.active}/${x.workers.max}</div></div>
+  <div class="card"><h3>Cache hits</h3><div class="big">${num(x.cache_hits_session,0)}</div></div>
+  <div class="card"><h3>DB</h3><div class="big">${x.db_mb} MB</div><div class="sub">disk free ${x.disk_free_gb} GB · CPU ${x.cpu_count}</div></div>
+  <div class="card"><h3>${t("tokens")} (Claude)</h3><div class="big">${num(x.llm.claude.used_today,0)}</div><div class="sub">${esc(x.llm.claude.note)}</div></div></div>
+  <div class="card" style="margin-top:12px"><h3>Model routing</h3><table>
+  <tr><td>algorithm</td><td class="pos">on (free)</td></tr>
+  <tr><td>local (Ollama)</td><td>${x.llm.local.enabled?`<span class="pos">on</span> ${esc(x.llm.local.models.join(", "))}`:`<span class="warn">${esc(x.llm.local.probe||"off")}</span>`} · ${num(x.llm.local.used_today,0)}/${num(x.llm.local.daily_budget,0)} tokens</td></tr>
+  <tr><td>Claude</td><td class="warn">off · needs owner approval</td></tr></table></div>
+  <div class="card" style="margin-top:12px"><h3>Tasks by function</h3><table><tr><th>function</th><th>n</th><th>avg ms</th><th>errors</th><th>blocked</th></tr>
+  ${x.tasks_by_function.map(r=>`<tr><td class="mono">${r.function}</td><td>${r.n}</td><td>${Math.round(r.avg_ms)}</td><td class="${r.errors?"neg":""}">${r.errors}</td><td class="${r.blocked?"warn":""}">${r.blocked}</td></tr>`).join("")}</table></div>`}
+ if(TAB==="log"&&D.log){h+=`<div class="grid g2"><div class="card"><h3>Decisions</h3><table>${D.log.decisions.map(d=>`<tr><td>${ftime(d.ts)}</td><td><b>${esc(d.kind)}</b> ${esc(d.subject)}</td><td>${esc(d.outcome)}</td></tr>
+  <tr><td colspan=3 class="mono sub" style="max-width:600px;word-break:break-all">${esc((d.detail||"").slice(0,400))}</td></tr>`).join("")}</table></div>
+  <div class="card"><h3>Errors</h3><table>${D.log.errors.map(e=>`<tr><td>${ftime(e.ts)}</td><td>${esc(e.source)}</td><td class="neg">${esc(e.message)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div></div>`}
+ if(TAB==="notif"&&D.nt){h+=`<div class="card"><table>${D.nt.map(n=>`<tr><td>${ftime(n.ts)}</td><td><span class="tag">${n.simulated?"PAPER":"LIVE"}</span> <b>${esc(n.title)}</b><div class="sub">${esc(n.body)}</div></td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>`}
+ if(TAB==="perms"&&D.pm&&D.dept){const ks=Object.keys(D.pm.permissions);
+  h+=`<div class="card" style="overflow:auto"><table><tr><th>${t("dept")}</th>${ks.map(k=>`<th class="sub" title="${esc(k)}">${esc(D.pm.permissions[k][L])}</th>`).join("")}</tr>
+  ${D.dept.map(d=>`<tr><td>${esc(L==="ar"?d.ar:d.en)}</td>${ks.map(k=>`<td>${D.pm.matrix[d.key].includes(k)?"✓":""}</td>`).join("")}</tr>`).join("")}</table></div>
+  <div class="grid g2" style="margin-top:12px"><div class="card"><h3>${t("owner_only")}</h3>${D.pm.owner_only.map(x=>`<span class="tag">${esc(x)}</span>`).join("")}</div>
+  <div class="card"><h3>${t("never")}</h3>${D.pm.never.map(x=>`<span class="tag neg">${esc(x)}</span>`).join("")}</div></div>`}
+ const keep3=!!(HQ3.host&&HQ3.host.contains(document.activeElement));
+ if(TAB==="cmds"&&D.rn){const x=D.rn;
+  if(!x.configured){h+=`<div class="card"><h3>${t("runner")}</h3><p class="warn">${t("notcfg")}</p></div>`}else{
+  const q=x.queue||{},c=q.counts||{},j=x.job,sc={done:"pos",failed:"neg",blocked:"warn",refused:"neg","in-progress":"warn"};
+  const agents={};(q.commands||[]).forEach(m=>{if(m.runner){const n=m.runner.replace(/ \[.*$/,"");agents[n]=agents[n]||{n:0,last:""};agents[n].n++;if(m.updated_at>agents[n].last)agents[n].last=m.updated_at}});
+  h+=`<div class="grid g4">
+  <div class="card"><h3>${t("runner")}</h3><div class="big ${x.healthy?"pos":"neg"}">${x.healthy?t("healthy"):t("unhealthy")}</div><div class="sub mono">${esc(x.runner)} · pid ${x.pid} · ${t("mode")}: ${esc(x.mode)}</div>${x.claude_note?`<div class="sub warn">${esc(x.claude_note)}</div>`:""}</div>
+  <div class="card"><h3>${t("lastpoll")}</h3><div class="big" style="font-size:18px">${ftime(x.last_poll)}</div><div class="sub">${t("nextpoll")}: ${ftime(x.next_poll)} · /${Math.round((x.poll_s||180)/60)} min</div></div>
+  <div class="card"><h3>${t("curjob")}</h3><div class="big" style="font-size:18px">${j?esc(j.key):t("none")}</div><div class="sub">${j?`${t("phase")}: ${esc(j.phase)} · ${ftime(j.started_at)}`:""}</div></div>
+  <div class="card"><h3>${t("status")}</h3><div class="sub">${Object.entries(c).map(([k,v])=>`<span class="tag ${sc[k]||""}">${esc(k)}: ${v}</span>`).join(" ")||t("none")}</div>${x.last_error?`<div class="sub neg">${esc(x.last_error)}</div>`:""}</div></div>
+  <div class="card" style="margin-top:12px"><h3>${t("cmds")}</h3><table><tr><th>${t("cmd")}</th><th>${t("status")}</th><th>${t("prio")}</th><th>${t("kind")}</th><th>${t("attempt")}</th><th>${t("runnerid")}</th><th>PR</th><th>${t("tests_t")}</th><th>${t("updated")}</th></tr>
+  ${(q.commands||[]).map(m=>`<tr><td><a href="${esc(m.source_url)}" target="_blank" rel="noopener noreferrer" class="mono">${esc(m.key)}</a><div class="sub">${esc(m.title)}</div><div class="sub">${esc((m.note||"").slice(0,160))}</div></td>
+   <td class="${sc[m.status]||""}">${esc(m.status)}</td><td>${esc(m.priority)}</td><td>${esc(m.kind)}</td><td>${m.attempt}/3</td><td class="sub mono">${esc(m.runner)}</td>
+   <td>${m.pr?`<a href="${esc(m.pr)}" target="_blank" rel="noopener noreferrer">PR</a>`:"—"}</td><td class="sub mono">${esc(m.tests||"—")}</td><td>${ftime(m.updated_at)}</td></tr>`).join("")||`<tr><td colspan=9>${t("none")}</td></tr>`}</table></div>
+  <div class="grid g2" style="margin-top:12px"><div class="card"><h3>${t("agents")}</h3><table>${Object.entries(agents).map(([n,a])=>`<tr><td class="mono">${esc(n)}</td><td>${a.n}</td><td>${ftime(a.last)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>
+  <div class="card"><h3>${t("events")}</h3><table>${(x.events||[]).slice().reverse().slice(0,25).map(e=>`<tr><td>${ftime(e.ts)}</td><td class="mono">${esc(e.key)}</td><td class="${e.level==="error"?"neg":e.level==="warn"?"warn":""}">${esc(e.msg)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div></div>
+  <div class="card" style="margin-top:12px"><h3>${t("logtail")}</h3><pre class="mono" style="white-space:pre-wrap;margin:0;font-size:12px;direction:ltr">${esc((x.log_tail||[]).join("\n"))}</pre></div>`}}
+ a.innerHTML=h;
+ if(keep3&&TAB==="hq"&&HQM==="3d"){const sl=$("#hq3slot");if(sl){sl.appendChild(HQ3.host);HQ3.host.focus({preventScroll:true})}}
+ a.querySelectorAll(".dept").forEach(el=>el.onclick=()=>openDept(el.dataset.k));
+ if(TAB==="hq"){wireHQMode();HQM==="3d"?wireHQ3():wireHQ()}else if(HQ3.api)HQ3.api.stop();
+ const rl=document.getElementById("runLab");if(rl)rl.onclick=async()=>{rl.disabled=true;await api("/api/research/run",{method:"POST"});setTimeout(load,4000)};
+}
+
+async function openDept(k){
+ const d=(D.org?.units||D.dept||[]).find(x=>x.key===k);if(!d)return;
+ let x;try{x=await api(`/api/departments/${encodeURIComponent(k)}/agents?limit=40`)}catch(e){x=null}
+ const U=v=>v==null||v===""?`<span class="warn">${t("unavailable")}</span>`:v;
+ const st=d.state||(d.active_now?"running":d.activated?"idle":"never_activated");
+ $("#drawerIn").innerHTML=`<button class="btn" id="dClose" aria-label="close">✕</button>
+ <h2>#${d.num} ${esc(L==="ar"?d.ar:d.en)} <span class="sub">(${esc(L==="ar"?d.en:d.ar)})</span></h2>
+ <table>
+ <tr><td>ID</td><td class="mono">${esc(d.key)}</td></tr>
+ <tr><td>${t("state")}</td><td><span class="dot ${st==="running"?"live":st==="idle"?"ok":st}"></span>${t("st_"+st)}</td></tr>
+ <tr><td>${t("manager")}</td><td>${esc(L==="ar"?d.manager_ar:d.manager_en)}</td></tr>
+ <tr><td>${t("parent")}</td><td>${t("owner_direct")}</td></tr>
+ <tr><td>${t("mission")}</td><td>${esc(L==="ar"?d.mission_ar:d.mission_en)}</td></tr>
+ <tr><td>${t("registered")}</td><td>${num(d.registered,0)}</td></tr>
+ <tr><td>${t("running_now")}</td><td>${num(d.active_now,0)}</td></tr>
+ <tr><td>${t("activated")}</td><td>${num(d.activated,0)}</td></tr>
+ <tr><td>${t("queued")}</td><td>${U(x?.queued)}</td></tr>
+ <tr><td>${t("tasks")} / ${t("errors")}</td><td>${num(d.tasks,0)} / ${num(d.errors,0)}</td></tr>
+ <tr><td>${t("lastact")}</td><td>${d.last_ts?ftime(d.last_ts)+" · "+esc((d.last_summary||"").slice(0,160)):U(null)}</td></tr>
+ ${(()=>{const u=D.hq?.units?.[k];const mk=u?.market?D.hq.markets[u.market]:null;return mk?`<tr><td>${t("hq3_market")}</td><td>${esc(u.market)} · ${t("hq3_m_"+mk.state)} · ${t("hq3_session")}: ${t("hq3_s_"+mk.session)} · ${t("hq3_feed")}: ${t("hq3_f_"+mk.feed)}${mk.error?` <span class="sub">(${esc(mk.error)})</span>`:""}</td></tr>`:""})()}
+ <tr><td>${t("functions")}</td><td class="mono">${x?esc(x.functions.join(", ")):U(null)}</td></tr>
+ <tr><td>${t("models")}</td><td>${x&&x.models_verified.length?x.models_verified.map(m=>`<span class="tag mono">${esc(m.tier)}:${esc(m.model||"-")} ×${m.calls}</span>`).join(""):(L==="ar"?"خوارزميات فقط (بدون نموذج لغوي مسجل)":"algorithms only (no LLM call recorded)")}</td></tr>
+ </table>
+ <p><b>${t("roles")}:</b> ${d.roles.map(r=>`<span class="tag">${esc(L==="ar"?r.ar:r.en)} · ${num(r.headcount,0)} · <span class="mono">${r.function}</span></span>`).join("")}</p>
+ <p><b>${t("auth")}:</b> ${d.authorities.map(a=>`<span class="tag">${esc(a)}</span>`).join("")}</p>
+ <p><b>${t("kpis")}:</b> ${d.kpis.map(a=>`<span class="tag">${esc(a)}: ${t("unavailable")}</span>`).join("")}</p>
+ <h3>${t("hq3_blockers")}</h3><table>${(x?.recent_tasks||[]).filter(r=>r.status==="error"||r.status==="blocked").map(r=>`<tr><td>${ftime(r.ts)}</td><td class="mono">${esc(r.agent_code)}</td><td class="${r.status==="error"?"neg":"warn"}">${esc(r.status)}: ${esc(r.summary)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table>
+ <h3>${t("decisions")}</h3><table>${(x?.decisions||[]).map(r=>`<tr><td>${ftime(r.ts)}</td><td class="mono">${esc(r.kind)}</td><td>${esc(r.subject)}</td><td>${esc(r.outcome)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table>
+ <h3>${t("recent")}</h3><table>${(x?.recent_tasks||[]).map(r=>`<tr><td>${ftime(r.ts)}</td><td class="mono">${esc(r.agent_code)}</td><td><span class="dot ${esc(r.status)}"></span>${esc(r.summary)}</td><td>${r.ms}ms</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table>
+ <h3>${t("agents")}</h3><table><tr><th>ID</th><th>role</th><th>${t("tasks")}</th><th>err</th><th>${t("time")}</th></tr>${(x?.agents||[]).map(a=>`<tr><td class="mono">${esc(a.code)}</td><td>${esc(a.role)}</td><td>${a.tasks_done}</td><td>${a.errors}</td><td>${ftime(a.last_active)}</td></tr>`).join("")}</table>
+ <p class="sub">${t("hq3_source")}: /api/departments/${esc(k)}/agents · task_log · decisions — ${t("hq3_updated")}: ${ftime(new Date().toISOString())}</p>`;
+ $("#dClose").onclick=()=>$("#drawer").classList.remove("open");
+ $("#drawer").classList.add("open");$("#dClose").focus()}
+
+// ---------------------------------------------------------------- virtual HQ 3D (Three.js; static/hq3d/hq3d.js)
+const HQ3={api:null,host:null,loading:null,assets:null,view:"exterior",failed:false};
+const HAS_GL=(()=>{try{const c=document.createElement("canvas");return !!(c.getContext("webgl2")||c.getContext("webgl"))}catch(e){return false}})();
+let HQM=(()=>{const v=store.get("titan.hqmode");return !HAS_GL?"2d":(v==="2d"?"2d":"3d")})();
+let REDUCED=store.get("titan.reduced")==="1"||(store.get("titan.reduced")===null&&window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches);
+function hqModeBar(){return `<div class="hqbar"><span class="seg" role="group" aria-label="${t("hq")}"><button id="hqm3" class="${HQM==="3d"?"on":""}" aria-pressed="${HQM==="3d"}" ${HAS_GL?"":"disabled"}>${t("hq3_3d")}</button><button id="hqm2" class="${HQM==="2d"?"on":""}" aria-pressed="${HQM==="2d"}">${t("hq3_2d")}</button></span>
+ ${HQM==="3d"?`<label class="sub"><input type="checkbox" id="hq3rm" style="width:auto" ${REDUCED?"checked":""}> ${t("hq3_reduce")}</label>`:""}${HAS_GL?"":`<span class="warn sub">${t("hq3_nowebgl")}</span>`}</div>`}
+function wireHQMode(){const a=$("#hqm3"),b=$("#hqm2");if(a)a.onclick=()=>{HQM="3d";store.set("titan.hqmode","3d");load()};
+ if(b)b.onclick=()=>{HQM="2d";store.set("titan.hqmode","2d");if(HQ3.api)HQ3.api.stop();load()};
+ const r=$("#hq3rm");if(r)r.onchange=()=>{REDUCED=r.checked;store.set("titan.reduced",REDUCED?"1":"0");HQ3.api&&HQ3.api.setReducedMotion(REDUCED)}}
+const HQ3_VIEWS=()=>[["exterior",t("hq3_exterior")],["lobby",t("hq3_lobby")],["hall",t("hq3_hall")],...[4,3,2,1].map(n=>["floor"+n,`${t("hq3_floor")} ${n}`])];
+function hq3View(){const H=D.hq;if(!H)return `<p class="sub">…</p>`;
+ const v=HQ3.view,fl=v.startsWith("floor")?+v.slice(5):v.startsWith("unit:")?(H.floors.find(f=>f.units.includes(v.slice(5)))||{}).floor:null;
+ const units=fl?H.floors.find(f=>f.floor===fl).units.map(k=>H.units[k]):[];
+ const mk=Object.entries(H.markets).map(([k,m])=>`<div><i style="background:${{open:"#2fbf71",closed:"#6b7690",data_outage:"#e7b43a",not_configured:"#8a6bd6"}[m.state]}"></i><b>${esc(k)}</b>: ${t("hq3_m_"+m.state)}</div>`).join("");
+ const nPeople=Object.values(H.units).reduce((s,u)=>s+(u.recent_agents||[]).length,0);
+ return `<div class="hq3views" role="toolbar" aria-label="${t("hq")}">${HQ3_VIEWS().map(([k,l])=>`<button class="btn ${v===k?"on":""}" data-v="${k}" aria-pressed="${v===k}">${esc(l)}</button>`).join("")}</div>
+ <div class="hq3outer"><div class="hq3wrap"><div id="hq3slot" style="position:absolute;inset:0"></div>
+  <div class="hq3load" id="hq3load">${hq3LoadText()}</div></div>
+  <div class="hq3ov" aria-live="polite"><div><b>${esc(fl?`${t("hq3_floor")} ${fl} — ${L==="ar"?H.floors.find(f=>f.floor===fl).ar:H.floors.find(f=>f.floor===fl).en}`:(HQ3_VIEWS().find(x=>x[0]===v)||[0,""])[1])}</b></div>
+  ${mk}<div style="margin-top:4px">${t("hq3_people").replace("{m}",H.recent_window_min)} (${nPeople})</div>
+  <div>${t("hq3_last_review")}: ${H.review?`${esc(H.review.subject)} · ${H.review.approved?t("hq3_approved"):t("hq3_rejected")} · ${ftime(H.review.ts)}`:t("hq3_no_review")}</div></div></div>
+ ${units.length?`<div class="hq3list" role="list" aria-label="${t("hq3_offices")}">${units.map(u=>`<button class="btn" role="listitem" data-u="${esc(u.key)}"><span class="dot ${u.state==="running"?"live":u.state==="idle"?"ok":esc(u.state)}"></span>#${u.num} ${esc(L==="ar"?u.ar:u.en)} · ${(u.recent_agents||[]).length}</button>`).join("")}</div>`:""}
+ <p class="hq3hint">${t("hq3_keys")}</p><p class="sub">${t("hq3_note")} · ${t("hq3_updated")}: ${ftime(H.generated_at)} · ${t("hq3_source")}: /api/hq</p>`}
+function hq3LoadText(){const a=HQ3.assets;if(HQ3.failed)return `<span class="warn">${t("hq3_err")}</span>`;if(!a||!a.total)return "";
+ return a.status==="error"?`<span class="warn">${t("hq3_err")}</span>`:a.status==="ready"?`${t("hq3_ready")} ✓`:`${t("hq3_loading")} ${a.loaded}/${a.total}`}
+async function wireHQ3(){const slot=$("#hq3slot");if(!slot)return;
+ document.querySelectorAll(".hq3views button").forEach(b=>b.onclick=()=>hq3Go(b.dataset.v));
+ document.querySelectorAll(".hq3list button").forEach(b=>b.onclick=()=>{hq3Go("unit:"+b.dataset.u);openDept(b.dataset.u)});
+ if(!HQ3.host){HQ3.host=document.createElement("div");HQ3.host.className="hq3host";HQ3.host.tabIndex=0;HQ3.host.setAttribute("role","application");
+  HQ3.host.addEventListener("keydown",hq3Keys)}
+ HQ3.host.setAttribute("aria-label",t("hq")+" — "+t("hq3_keys"));
+ slot.appendChild(HQ3.host);
+ try{
+  if(!HQ3.api){HQ3.loading=HQ3.loading||import("/static/hq3d/hq3d.js?v=2");const m=await HQ3.loading;
+   if(!HQ3.api)HQ3.api=m.createHQ(HQ3.host,{lang:L,t,reducedMotion:REDUCED,onUnit:k=>openDept(k),onAgent:hq3Agent,onReview:hq3Review,
+    onView:v=>{if(HQ3.view!==v){HQ3.view=v;hq3SyncBar()}},onAssets:a=>{HQ3.assets=a;const e=$("#hq3load");if(e)e.innerHTML=hq3LoadText()}});
+   HQ3.api.setView(HQ3.view)}
+  HQ3.api.setLang(L);HQ3.api.update(D.hq);HQ3.api.start();window.__hq3=HQ3.api;
+ }catch(e){console.error(e);HQ3.failed=true;const el=$("#hq3load");if(el)el.innerHTML=hq3LoadText()}}
+function hq3SyncBar(){document.querySelectorAll(".hq3views button").forEach(b=>{const on=b.dataset.v===HQ3.view;b.classList.toggle("on",on);b.setAttribute("aria-pressed",on)})}
+function hq3Go(v){HQ3.view=v;if(HQ3.api)HQ3.api.setView(v);render()}
+function hq3Keys(e){const k=e.key.toLowerCase();const map={"0":"lobby","1":"floor1","2":"floor2","3":"floor3","4":"floor4",e:"exterior",r:"hall"};
+ if(map[k]){e.preventDefault();hq3Go(map[k]);HQ3.host.focus()}
+ else if(k==="escape"&&HQ3.view!=="exterior"){e.preventDefault();const v=HQ3.view;hq3Go(v.startsWith("unit:")?"floor"+(D.hq.floors.find(f=>f.units.includes(v.slice(5)))||{floor:1}).floor:"exterior");HQ3.host.focus()}}
+function hq3Agent(m){const a=m.a||{},u=D.hq?.units?.[m.unit]||{};
+ $("#drawerIn").innerHTML=`<button class="btn" id="dClose" aria-label="close">✕</button><h2>${t("hq3_agent")} <span class="mono">${esc(m.code)}</span></h2>
+ <table><tr><td>${t("dept")}</td><td>#${u.num} ${esc(L==="ar"?u.ar:u.en)}</td></tr>
+ <tr><td>${t("state")}</td><td>${a.running?`<span class="dot live"></span>${t("hq3_running")}`:`<span class="dot ok"></span>${t("hq3_recent")} · ${ftime(a.ts)}`}</td></tr>
+ <tr><td>${t("hq3_function")}</td><td class="mono">${esc(a.function)}</td></tr><tr><td>${t("status")}</td><td>${esc(a.status||t("unavailable"))}</td></tr>
+ <tr><td>${t("lastact")}</td><td>${a.summary?esc(a.summary):`<span class="warn">${t("unavailable")}</span>`}</td></tr></table>
+ <p><button class="btn" id="dUnit">${t("dept")}: ${esc(L==="ar"?u.ar:u.en)}</button></p>
+ <p class="sub">${t("hq3_source")}: task_log (${t("hq3_people").replace("{m}",D.hq.recent_window_min)}) — ${t("hq3_updated")}: ${ftime(D.hq.generated_at)}</p>`;
+ $("#dClose").onclick=()=>$("#drawer").classList.remove("open");$("#dUnit").onclick=()=>openDept(m.unit);$("#drawer").classList.add("open");$("#dClose").focus()}
+function hq3Review(rv,seat){
+ const body=!rv?`<p class="warn">${t("hq3_no_review")}</p><p class="sub">${t("hq3_no_review_s")}</p>`:`
+ <table><tr><td>${t("hq3_last_review")}</td><td><b>${esc(rv.subject)}</b> · ${ftime(rv.ts)}</td></tr>
+ <tr><td>${t("verdict")}</td><td class="${rv.approved?"pos":"neg"}"><b>${rv.approved?t("hq3_approved"):t("hq3_rejected")}</b> · ${t("hq3_yes")} ${rv.yes} / ${t("hq3_no")} ${rv.no}${rv.vetoes.length?` · ${t("hq3_veto")}: ${esc(rv.vetoes.join(", "))}`:""}</td></tr>
+ <tr><td>${t("hq3_more_ev")}</td><td class="sub">${t("hq3_more_ev_na")}</td></tr>
+ <tr><td>${t("hq3_proposal")}</td><td class="mono">${esc(Object.entries(rv.proposal||{}).map(([k,v])=>k+"="+(typeof v==="number"?v.toFixed(4):v)).join(" "))}</td></tr></table>
+ <h3>${t("hq3_hall")}</h3><table><tr><th></th><th>${t("hq3_lens")}</th><th>${t("verdict")}</th><th>${t("hq3_notes")}</th></tr>
+ ${rv.seats.map(s=>`<tr style="${seat&&seat.slot===s.slot?"outline:2px solid var(--acc)":""}"><td><b>${esc(s.slot)}</b></td><td class="mono">${esc(s.lens)}${s.veto_lens?` <span class="tag">${t("hq3_veto")}</span>`:""}</td><td class="${s.approve?"pos":"neg"}">${s.approve?t("hq3_vote_yes"):t("hq3_vote_no")}</td><td class="sub">${esc(s.notes.join("؛ "))}</td></tr>`).join("")}</table>
+ <p><b>${t("hq3_reviewers")}:</b> ${Object.entries(rv.reviewers||{}).map(([l,a])=>`<span class="tag mono">${esc(l)}: ${esc(a)}</span>`).join("")||t("unavailable")}</p>`;
+ $("#drawerIn").innerHTML=`<button class="btn" id="dClose" aria-label="close">✕</button><h2>${t("hq3_hall")}</h2>${body}<p class="sub">${t("hq3_source")}: ${esc(rv?.source||"decisions(kind=review_board)")} — ${t("hq3_updated")}: ${ftime(D.hq?.generated_at)}</p>`;
+ $("#dClose").onclick=()=>$("#drawer").classList.remove("open");$("#drawer").classList.add("open");$("#dClose").focus()}
+
+// ---------------------------------------------------------------- virtual HQ (isometric SVG)
+let HQ={q:"",z:1};
+const STATES=["running","idle","blocked","error","never_activated"];
+function iso(c,r){return [ (c-r)*150, (c+r)*80 ]}
+function hqView(o){const u=o.units,cols=5;
+ let g="",labels="";const order=u.map((d,i)=>[d,i]).sort((a,b)=>((a[1]%cols)+Math.floor(a[1]/cols))-((b[1]%cols)+Math.floor(b[1]/cols)));
+ order.forEach(([d,i])=>{const c=i%cols,r=Math.floor(i/cols),[x,y]=iso(c,r),st=d.state;
+  const W=104,H=54;const fl=`${x},${y-H} ${x+W},${y} ${x},${y+H} ${x-W},${y}`;
+  const wallL=`${x-W},${y} ${x},${y-H} ${x},${y-H-22} ${x-W},${y-22}`,wallR=`${x},${y-H} ${x+W},${y} ${x+W},${y-22} ${x},${y-H-22}`;
+  let desks="";for(let k=0;k<3;k++){const dx=x-50+k*42,dy=y+6+(k%2)*8;desks+=`<polygon class="desk" points="${dx},${dy-7} ${dx+16},${dy} ${dx},${dy+7} ${dx-16},${dy}"/>`}
+  let workers="";const n=Math.min(8,d.active_now||0);for(let k=0;k<n;k++){const wx=x-42+k*12,wy=y-10+(k%2)*6;
+   workers+=`<g class="worker live"><circle cx="${wx}" cy="${wy-12}" r="4" fill="#9cc2ff"/><rect x="${wx-4}" y="${wy-8}" width="8" height="10" rx="3" fill="#4f8cff"/></g>`}
+  const name=L==="ar"?d.ar:d.en,mgr=L==="ar"?d.manager_ar:d.manager_en;
+  g+=`<g class="office" tabindex="0" role="button" data-k="${esc(d.key)}" data-s="${esc((d.ar+" "+d.en+" "+d.manager_ar+" "+d.manager_en+" "+d.key+" "+d.roles.map(r=>r.function+" "+r.ar+" "+r.en).join(" ")).toLowerCase())}"
+   aria-label="${esc("#"+d.num+" "+name+" — "+t("st_"+st))}">
+   <polygon class="wall" points="${wallL}"/><polygon class="wall" points="${wallR}" style="filter:brightness(.85)"/>
+   <polygon class="floor st-${st}" points="${fl}"/>${desks}${workers}
+   <circle class="lamp-${st}" cx="${x+70}" cy="${y-24}" r="6"><title>${esc(t("st_"+st))}</title></circle>
+</g>`;
+  labels+=`<g class="tag-${esc(d.key)}" pointer-events="none"><rect x="${x-86}" y="${y+22}" width="172" height="30" rx="7" fill="var(--panel)" opacity=".88" stroke="var(--line)"/>
+   <text class="lbl" x="${x}" y="${y+35}">#${d.num} ${esc(name)}</text>
+   <text class="lbl2" x="${x}" y="${y+47}">${esc(mgr)} · ${num(d.registered,0)}</text></g>`});
+ const leg=STATES.map(k=>`<span><i class="lamp-${k}" style="background:${{running:"#4f8cff",idle:"#2fbf71",blocked:"#e7b43a",error:"#ef4d5a",never_activated:"#6b7690"}[k]}"></i>${t("st_"+k)} (${u.filter(x=>x.state===k).length})</span>`).join("");
+ return `<div class="hqbar"><input id="hqq" type="search" placeholder="${t("search")}" value="${esc(HQ.q)}" aria-label="${t("search")}">
+  <button class="btn" id="hqIn" aria-label="${t("zoomin")}">＋</button><button class="btn" id="hqOut" aria-label="${t("zoomout")}">－</button><button class="btn" id="hqReset">${t("reset")}</button></div>
+  <div class="card" style="margin-bottom:10px"><b>👑 ${t("chairman")}</b> <span class="sub">— ${t("owner_note")}</span></div>
+  <div class="hqwrap"><svg id="hq" viewBox="${hqBox()}" aria-label="${t("hq")}">${g}<g id="hqLabels">${labels}</g></svg></div>
+  <div class="legend">${leg}<span>· ${t("workers_shown")}</span></div><p class="sub">${t("hq_note")}</p>`}
+function hqBox(){const cx=75,cy=290,w=1420/HQ.z,h=820/HQ.z;return `${cx-w/2} ${cy-h/2} ${w} ${h}`}
+function hqFilter(){const q=HQ.q.trim().toLowerCase();document.querySelectorAll("#hq .office").forEach(e=>{const d=!!q&&!e.dataset.s.includes(q);e.classList.toggle("dim",d);
+ const l=document.querySelector("#hqLabels .tag-"+CSS.escape(e.dataset.k));if(l)l.style.opacity=d?.15:1})}
+function wireHQ(){const svg=$("#hq");if(!svg)return;
+ svg.querySelectorAll(".office").forEach(e=>{e.onclick=()=>openDept(e.dataset.k);e.onkeydown=ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();openDept(e.dataset.k)}}});
+ const q=$("#hqq");q.oninput=()=>{HQ.q=q.value;hqFilter()};hqFilter();
+ const z=f=>{HQ.z=Math.min(3,Math.max(.6,HQ.z*f));svg.setAttribute("viewBox",hqBox())};
+ $("#hqIn").onclick=()=>z(1.25);$("#hqOut").onclick=()=>z(.8);$("#hqReset").onclick=()=>{HQ={q:"",z:1};q.value="";hqFilter();svg.setAttribute("viewBox",hqBox())}}
+document.addEventListener("keydown",e=>{if(e.key==="Escape")$("#drawer").classList.remove("open")});
+
+applyLang();
+if(TOKEN){$("#app").classList.remove("hide");load()}else showLogin();
+setInterval(()=>{if(TOKEN&&!document.hidden&&document.activeElement?.id!=="hqq")load()},10000);
+</script>
+</body>
+</html>
