@@ -19,7 +19,6 @@ Run from backend/:
 from __future__ import annotations
 
 import argparse
-import subprocess
 import sys
 import uuid
 from dataclasses import replace
@@ -47,8 +46,6 @@ BTC = Instrument("BTCUSDT", Market.CRYPTO_SPOT, "USDT")
 TESTNET_URL = "https://testnet.binance.vision"
 # Testnet assumption: USDT counted at the USD peg. Live use needs a real USDT/SAR rate.
 FX = {"SAR": Decimal("1"), "USD": Decimal("3.75"), "USDT": Decimal("3.75")}
-KEY_NAME, SECRET_NAME = "binance_testnet_api_key", "binance_testnet_api_secret"
-ENV_KEY, ENV_SECRET = "BINANCE_TESTNET_API_KEY", "BINANCE_TESTNET_API_SECRET"
 STAGES = ("check", "order", "fill")
 
 
@@ -60,28 +57,9 @@ def _cid() -> str:
     return "titan-" + uuid.uuid4().hex[:20]
 
 
-# ------------------------------------------------------------------ keys
-def read_env_file(path: Path) -> dict[str, str]:
-    """Minimal KEY=VALUE parser (no extra dependency). Ignores comments and blanks."""
-    out: dict[str, str] = {}
-    if not path.exists():
-        return out
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        out[k.strip()] = v.strip().strip('"').strip("'")
-    return out
-
-
-def env_file_is_git_tracked(path: Path) -> bool:
-    try:
-        r = subprocess.run(["git", "ls-files", "--error-unmatch", path.name], cwd=path.parent,
-                           capture_output=True, text=True, timeout=10)
-        return r.returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+from titan.security.keys import (  # noqa: E402,F401  (re-exported for tests)
+    KEY_NAME, SECRET_NAME, env_file_is_git_tracked, load_testnet_keys, read_env_file,
+)
 
 
 # ---------------------------------------------------------------- checks
@@ -241,25 +219,8 @@ def main() -> int:
                     pass
             print("testnet keys removed from the credential store (.env, if any, is untouched)")
             return 0
-        env_path = BACKEND / ".env"
-        env = read_env_file(env_path)
-        key, secret = env.get(ENV_KEY, ""), env.get(ENV_SECRET, "")
-        if key and secret:
-            if env_file_is_git_tracked(env_path):
-                print("ERROR: backend/.env is tracked by git. Remove it from git before using it for keys.")
-                return 1
-            print(f"keys: loaded from {env_path} (key {len(key)} chars, secret {len(secret)} chars; values not shown)")
-        else:
-            import getpass
-            from titan.security.secrets import SecretStore
-            ss = SecretStore()
-            if not (ss.has(KEY_NAME) and ss.has(SECRET_NAME)):
-                print("No keys in backend/.env or the credential store. Create them at https://testnet.binance.vision")
-                ss.set(KEY_NAME, getpass.getpass("Testnet API key (hidden): ").strip())
-                ss.set(SECRET_NAME, getpass.getpass("Testnet secret key (hidden): ").strip())
-                print("Stored in the OS credential store.")
-            key, secret = ss.get(KEY_NAME), ss.get(SECRET_NAME)
-            print("keys: loaded from the OS credential store (values not shown)")
+        key, secret, where = load_testnet_keys(BACKEND, interactive=True)
+        print(f"keys: loaded from {where}")
         bn = BinanceAdapter(Environment.PAPER, key, secret)
         stage = "check" if args.check else "fill" if args.fill else "order"
         return 0 if run(bn, stage) else 1

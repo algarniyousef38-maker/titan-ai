@@ -278,3 +278,40 @@ def test_env_file_parser(tmp_path):
     p.write_text('# c\nBINANCE_TESTNET_API_KEY = "abc"\n\nBINANCE_TESTNET_API_SECRET=def\n', encoding="utf-8")
     assert mod.read_env_file(p) == {"BINANCE_TESTNET_API_KEY": "abc", "BINANCE_TESTNET_API_SECRET": "def"}
     assert mod.read_env_file(tmp_path / "missing") == {}
+
+
+def test_my_trades_and_demo_script_against_fake(tmp_path, monkeypatch):
+    import importlib.util, pathlib
+    a, f = adapter()
+    f.on("GET", "/api/v3/myTrades", 200, [{"symbol": "BTCUSDT", "id": 1, "orderId": 7, "price": "90000.10",
+                                           "qty": "0.00016", "commission": "0.0000001", "commissionAsset": "BTC",
+                                           "time": 1764936000000, "isBuyer": True}])
+    a.connect({Market.CRYPTO_SPOT})
+    assert a.my_trades(BTC)[0]["orderId"] == 7 and f.calls[-1][3]["limit"] == "20"
+    f.on("POST", "/api/v3/order", lambda q: (200, {"orderId": 9, "status": "FILLED", "executedQty": q["quantity"],
+                                                   "cummulativeQuoteQty": str(D(q["quantity"]) * D("90000.05")),
+                                                   "fills": [{"commission": "0.1", "commissionAsset": "USDT"}]}))
+    p = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "testnet_live_demo.py"
+    spec = importlib.util.spec_from_file_location("demo", p)
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    monkeypatch.setattr(mod, "BACKEND", tmp_path)
+    monkeypatch.setattr(mod, "LOG", tmp_path / "data" / "demo_log.txt")
+    monkeypatch.setattr(mod, "load_testnet_keys", lambda b: (KEY, SECRET, "test"))
+    monkeypatch.setattr(mod, "BinanceAdapter", lambda env, k, s: a)
+    monkeypatch.setattr(mod.time, "sleep", lambda s: None)
+    fake = {"t": 0}
+
+    def tick():
+        fake["t"] += 3
+        return fake["t"]
+    monkeypatch.setattr(mod.time, "time", tick)
+    from datetime import timedelta as _td
+    clock = lambda: NOW + _td(seconds=fake["t"])  # noqa: E731
+    monkeypatch.setattr(mod, "_now", clock)
+    a._clock = clock
+    monkeypatch.setattr("sys.argv", ["demo", "--rounds", "2", "--hold", "5"])
+    assert mod.main() == 0
+    log = (tmp_path / "data" / "demo_log.txt").read_text()
+    assert log.count("BOUGHT") == 2 and log.count("SOLD") == 2 and "APPROVED" in log
+    assert [c[3]["side"] for c in f.calls if c[0] == "POST"] == ["BUY", "SELL", "BUY", "SELL"]
+    assert all(c[1] == "https://testnet.binance.vision" for c in f.calls)
