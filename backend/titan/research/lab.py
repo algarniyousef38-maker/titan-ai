@@ -496,6 +496,11 @@ def run_experiment(hkey: str, ds: dict, seed: int = 7, fee_bps: float = 10, slip
     excess = [a - b for a, b in zip(r[len(r) - k:], bh_r[len(bh_r) - k:])]
     hold["excess_vs_bh_ci95_ann"] = bootstrap_ci(excess, seed)       # paired, same bars, block bootstrap
     hold["excess_vs_bh_ann_mean"] = sum(excess) / k * 365 if k else 0.0
+    # exposure-matched benchmark: B&H scaled to the strategy's average exposure on the holdout,
+    # separating timing skill from simply holding less (relevant for vol_managed / filters)
+    ex_m = [a - e * b for a, b in zip(r[len(r) - k:], bh_r[len(bh_r) - k:])]
+    hold["excess_vs_matched_ci95_ann"] = bootstrap_ci(ex_m, seed)
+    hold["matched_exposure"] = e
     hold["mode"] = mode
     hold["holdout_bars"] = [hold_lo, n]
     hold["disclosure"] = ("daily returns are serially dependent: 10-bar block bootstrap; trial family = all lab "

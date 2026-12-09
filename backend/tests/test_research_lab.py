@@ -336,3 +336,9 @@ def test_new_hypotheses_run_and_catalog_additions_only(tmp_path, monkeypatch):
     second = rt.workforce.run("research.run", use_cache=False, seed=6)
     assert list(second.data["verdicts"]) == ["ts_trend_fast"]
     assert second.data["verdicts"]["ts_trend_fast"] == "exploratory"      # same, already exposed holdout
+
+
+def test_exposure_matched_benchmark_reported():
+    r = lab.run_experiment("vol_managed", _ds(), seed=1)
+    lo, hi = r.holdout["excess_vs_matched_ci95_ann"]
+    assert 0 < r.holdout["matched_exposure"] <= 1 and lo <= hi

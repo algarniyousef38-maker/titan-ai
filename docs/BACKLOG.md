@@ -24,7 +24,7 @@ Single source of truth for open work. Ordered by severity, then dependency. Stat
 3. ✅ Unified strategy scorecard + pre-registered acceptance criteria (research → paper) — see commit below
 4. ✅ New crypto hypotheses: short-horizon mean reversion, volatility targeting (published basis, tested under the ledger)
 5. ✅ Market calendar module (US NYSE/NASDAQ, Saudi Tadawul, crypto 24/7): sessions, holidays, settlement, currency
-6. 🔧 Triage old PRs; ✅ PR #4 options (greeks, American binomial, IV, long-option EV) ported to stdlib; ⬜ GARCH/regimes
+6. ✅ Triage old PRs (comments on #1–#4, #6, #7); ✅ PR #4 options (greeks, American binomial, IV, long-option EV) ported to stdlib; ⬜ GARCH/regimes not ported (numpy/scipy/statsmodels deps)
 7. ⏳ US research path (Alpha Vantage key)
 8. ⏳ Saudi data (licence decision)
 9. ⏳ Deploy latest build on owner PC (device session parked)
