@@ -133,7 +133,8 @@ jobs:
       - id: publish
         if: >-
           steps.verify.outputs.changed != '0' && steps.verify.outputs.protected == '' &&
-          steps.verify.outputs.safe == '1' && steps.verify.outputs.blocked == ''
+          steps.verify.outputs.safe == '1' && steps.verify.outputs.blocked == '' &&
+          steps.verify.outputs.pytest_rc == '0'
         env:
           BR: ${{ steps.prep.outputs.branch }}
           TESTS: ${{ steps.verify.outputs.tests }}
