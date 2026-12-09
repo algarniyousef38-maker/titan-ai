@@ -522,10 +522,11 @@ class CompanyRuntime:
         a = self.config.accounts[0]
         price = q.ask
         stop_d = Decimal(str(stop))
-        risk_sar = a.risk_per_trade_pct * a.allocation_sar * Decimal("0.95")
+        base = self.risk.risk_base_sar(a, self.state.accounts[ACCOUNT])   # same base the engine checks
+        risk_sar = a.risk_per_trade_pct * base * Decimal("0.95")
         per_unit_risk = (price - stop_d) * USDT_SAR
         qty_risk = risk_sar / per_unit_risk if per_unit_risk > 0 else Decimal("0")
-        qty_cap = a.max_position_pct * a.allocation_sar * Decimal("0.95") / (price * Decimal("1.001") * USDT_SAR)
+        qty_cap = a.max_position_pct * base * Decimal("0.95") / (price * Decimal("1.001") * USDT_SAR)
         qty = min(qty_risk, qty_cap).quantize(Decimal("0.00001"), rounding=ROUND_DOWN)
         if qty <= 0:
             return {"symbol": sym, "skipped": "size rounds to zero"}
