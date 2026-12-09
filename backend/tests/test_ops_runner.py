@@ -321,3 +321,33 @@ def test_ack_headline_and_ledger_and_progress(repo, tmp_path):
     job = R.Job(1, "k", 1, "l", "b", "titan/k", "w", str(tmp_path), phase="worktree")
     note = r.progress_note(job, 7)
     assert "25%" in note and "الآن: Claude" in note and "الاختبارات" in note and "العوائق" in note
+
+
+def test_observer_reports_progress_for_actions_runs_only_while_running(repo, tmp_path):
+    gh = GH()
+    cid, _, _ = queued(gh)
+    C.claim(gh, "github-action run 777", key="issue#30")
+    state = {"status": "in_progress"}
+    steps = [{"name": n, "status": s} for n, s in [("checkout", "completed"), ("claim", "completed"),
+                                                   ("claude", "in_progress"), ("verify", "queued"),
+                                                   ("publish", "queued"), ("finish", "queued")]]
+    base_call = gh.call
+
+    def call(method, path, body=None):
+        if path == "actions/runs/777":
+            return {"status": state["status"], "html_url": "https://github.com/o/r/actions/runs/777",
+                    "run_started_at": C.iso(C.now_utc())}
+        if path == "actions/runs/777/jobs":
+            return {"jobs": [{"status": "in_progress", "steps": steps}]}
+        return base_call(method, path, body)
+    gh.call = call
+    r = make(gh, repo, tmp_path)
+    r.tick()
+    st = C.find_acks(gh, 30)["issue#30"][1]
+    assert st.status == "in-progress" and "actions/runs/777" in st.note and "الآن: claude" in st.note and "33%" in st.note
+    assert r.status["observing"] == ["issue#30"] and not gh.prs          # not executed locally
+    note = st.note
+    r.status["observed"] = {}
+    state["status"] = "completed"                                         # dead/finished run: no refresh
+    r.tick()
+    assert C.find_acks(gh, 30)["issue#30"][1].note == note

@@ -40,6 +40,7 @@ import logging
 import logging.handlers
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -240,6 +241,10 @@ class Runner:
             self.event(f"scan failed: {e}", "warn")
         items = C.queue(self.gh)
         self.record_queue(items)
+        try:
+            self.observe_actions(items)
+        except Exception as e:  # noqa: BLE001
+            self.event(f"actions observer failed: {e}", "warn")
         job = self.load_job()
         if job:
             self.resume(job)
@@ -248,6 +253,52 @@ class Runner:
             if cand:
                 self.start(cand)
         self.report(force=False)
+
+    def observe_actions(self, items) -> None:
+        """5-min progress for commands a GitHub Actions run is executing: reads
+        the run's live steps and refreshes the command's status comment. Only
+        while the run is really running and before its final steps, so a dead
+        run still goes stale and is retried, and the run's own final write is
+        never overwritten."""
+        seen = self.status.setdefault("observed", {})
+        live = set()
+        for cid, st, body in items:
+            m = re.match(r"github-action run (\d+)", st.runner or "")
+            if st.status != "in-progress" or not m:
+                continue
+            live.add(st.key)
+            last = C.parse_iso(seen.get(st.key))
+            if last and (now() - last).total_seconds() < HEARTBEAT_S - 20:
+                continue
+            run_id = m.group(1)
+            run = self.gh.call("GET", f"actions/runs/{run_id}") or {}
+            if run.get("status") not in ("queued", "in_progress", "waiting"):
+                continue
+            jobs = (self.gh.call("GET", f"actions/runs/{run_id}/jobs") or {}).get("jobs", [])
+            job = next((j for j in jobs if j.get("status") == "in_progress"), None)
+            steps = (job or {}).get("steps") or []
+            done = [x["name"] for x in steps if x.get("status") == "completed"]
+            cur = next((x["name"] for x in steps if x.get("status") == "in_progress"), "")
+            if not steps or len(done) >= len(steps) - 2:
+                continue                                  # final steps: the run writes the result itself
+            pct = int(100 * len(done) / len(steps))
+            mins = int((now() - C.parse_iso(run.get("run_started_at") or iso())).total_seconds() // 60)
+            with self._lock:
+                c = self.gh.call("GET", f"issues/comments/{cid}")
+                cur_st = C.parse_marker(c.get("body"))
+                if not cur_st or cur_st.status != "in-progress" or cur_st.runner != st.runner:
+                    continue
+                C.update(self.gh, cid, cur_st, c["body"], note=(
+                    f"تحديث تلقائي (مراقب {self.name}، كل {HEARTBEAT_S // 60} دقائق) · ينفّذه GitHub Actions: "
+                    f"{run.get('html_url', '')} · أُنجز: {len(done)}/{len(steps)} خطوات · الآن: {cur or '—'} · "
+                    f"التقدم التقديري: {pct}% · الاختبارات: {cur_st.tests or 'لم تُشغّل بعد'} · منذ {mins} دقيقة"))
+            seen[st.key] = iso()
+            self.event(f"observed Actions run {run_id}: {cur} ({pct}%)", key=st.key)
+        for k in list(seen):
+            if k not in live:
+                seen.pop(k)
+        with self._lock:
+            self.status["observing"] = sorted(live)
 
     def ledger(self, cmds) -> None:
         """Durable command log: current state + every status transition."""
@@ -511,6 +562,8 @@ class Runner:
         if job:
             lines.append(f"- يعمل الآن: `{job['key']}` (#{job['issue']}) · آخر مرحلة مكتملة: {job['phase']} · "
                          f"بدأ {job['started_at']} UTC · الفرع `{job['branch']}`")
+        elif self.status.get("observing"):
+            lines.append("- يعمل الآن عبر GitHub Actions: " + ", ".join(f"`{k}`" for k in self.status["observing"]))
         else:
             lines.append("- يعمل الآن: لا شيء")
         if last:
@@ -521,7 +574,7 @@ class Runner:
     def report(self, force: bool, last: str = "") -> None:
         if not self.status_issue:
             return
-        busy = bool(self.status.get("job"))
+        busy = bool(self.status.get("job") or self.status.get("observing"))
         if not force and time.time() - self._last_report < (HEARTBEAT_S if busy else IDLE_REPORT_S):
             return
         self._last_report = time.time()
