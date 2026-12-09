@@ -53,7 +53,7 @@ jobs:
         run: python -m pip_audit --skip-editable --progress-spinner off
   ui:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: backend
@@ -75,6 +75,12 @@ jobs:
           python tests/ui/serve_fake.py 8799 /tmp/tok.txt > /tmp/server.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8799/ >/dev/null && break; sleep 1; done
           node tests/ui/dashboard.spec.js http://127.0.0.1:8799 /tmp/tok.txt /tmp/shots
+      - name: 3D HQ checks (software WebGL; figures/lights/review hall must match /api/hq)
+        run: |
+          python tests/ui/serve_fake.py 8798 /tmp/tok2.txt --with-review > /tmp/server2.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8798/ >/dev/null && break; sleep 1; done
+          node tests/ui/hq3d.spec.js http://127.0.0.1:8799 /tmp/tok.txt /tmp/shots
+          node tests/ui/hq3d.spec.js http://127.0.0.1:8798 /tmp/tok2.txt /tmp/shots --expect-review
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
