@@ -222,7 +222,8 @@ jobs:
         with:
           node-version: "20"
       - id: gemini
-        if: steps.diff.outputs.bytes != '0'
+        # Never present a truncated diff as a completed security review.
+        if: steps.diff.outputs.bytes != '0' && fromJSON(steps.diff.outputs.bytes) <= 300000
         continue-on-error: true
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
