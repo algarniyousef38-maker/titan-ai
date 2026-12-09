@@ -18,8 +18,17 @@ async function login(page) {
   await page.waitForSelector('#nav button[data-tab="hq"]');
   await page.click('#nav button[data-tab="hq"]');
 }
-const ready = page => page.waitForFunction(() => window.__hq3 && window.__hq3.stats().assets.status === 'ready'
-  && window.__hq3.stats().assets.total > 0, null, { timeout: 180000 });
+// Poll with evaluate(): older Playwright's waitForFunction uses string eval, which the page CSP (no 'unsafe-eval') blocks.
+async function ready(page, timeout = 180000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    const s = await page.evaluate(() => window.__hq3 ? window.__hq3.stats().assets : null);
+    if (s && s.status === 'ready' && s.total > 0) return;
+    if (s && s.status === 'error') throw new Error('3D assets failed: ' + s.error);
+    await page.waitForTimeout(500);
+  }
+  throw new Error('3D assets not ready in time');
+}
 const settle = (page, ms = 1800) => page.waitForTimeout(ms);
 // Software WebGL in CI is slow while figures animate, and the dashboard re-renders every 10 s, so
 // Playwright's "stable element" wait can starve; click through the DOM instead.
