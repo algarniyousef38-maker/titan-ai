@@ -33,8 +33,10 @@ $venv = Join-Path $RepoDir "backend\.venv\Scripts"
 $pyw = Join-Path $venv "pythonw.exe"
 $py = Join-Path $venv "python.exe"
 if (-not (Test-Path $pyw)) { throw "Run scripts\setup.ps1 first (no $pyw)." }
-& gh auth status *> $null
-if ($LASTEXITCODE -ne 0) { throw "gh CLI is not logged in. Run: gh auth login" }
+cmd /c "gh auth status >nul 2>&1"
+if ($LASTEXITCODE -ne 0) { throw "gh CLI is not logged in. Run: gh auth login --web" }
+cmd /c "claude auth status >nul 2>&1"
+if ($LASTEXITCODE -ne 0) { Write-Warning "claude CLI missing or not logged in: the runner will only watch and report (observe mode)." }
 
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
 Copy-Item (Join-Path $PSScriptRoot "..\backend\titan\ops\commands.py") $bin -Force
