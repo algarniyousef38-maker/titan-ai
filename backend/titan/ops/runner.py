@@ -629,7 +629,7 @@ class SingleInstance:
         self.path, self.fh = path, None
 
     def __enter__(self):
-        self.fh = open(self.path, "a+")
+        self.fh = open(self.path, "a+", encoding="utf-8")
         try:
             if os.name == "nt":
                 import msvcrt

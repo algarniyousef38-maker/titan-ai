@@ -1,9 +1,15 @@
 """Paper broker: a local simulator. Every event it produces is marked
 simulated=True and environment=PAPER. Fills use the supplied quote's
 far side (ask for buys, bid for sells) plus a configurable slippage, never
-mid, so results are not flattered."""
+mid, so results are not flattered.
+
+Cash account rules: a BUY must be covered by cash that is not already
+reserved for resting BUY limit orders (limit price x qty + fee). All
+public methods share one lock, so concurrent callers see consistent cash,
+positions and resting orders."""
 from __future__ import annotations
 
+import threading
 from datetime import datetime
 from decimal import Decimal
 from typing import Callable
@@ -37,6 +43,32 @@ class PaperBroker(BrokerAdapter):
         self.fee_bps = fee_bps
         self.events: list[OrderEvent] = []
         self.resting: dict[str, OrderRequest] = {}  # unfilled limit orders by client id
+        self._lock = threading.RLock()
+
+    @property
+    def resting_orders(self) -> dict[str, OrderRequest]:
+        """Unfilled limit orders by client id (same dict as `resting`)."""
+        return self.resting
+
+    def _cost(self, order: OrderRequest, px: Decimal) -> Decimal:
+        notional = px * order.quantity * order.instrument.multiplier
+        return notional + notional * self.fee_bps / Decimal("10000")
+
+    def reserved_cash(self) -> Decimal:
+        """Cash held back for resting BUY limit orders, at their limit price plus fee."""
+        with self._lock:
+            return sum((self._cost(o, o.limit_price) for o in self.resting.values()
+                        if o.side == Side.BUY and o.limit_price is not None), Decimal("0"))
+
+    def available_cash(self) -> Decimal:
+        with self._lock:
+            return self.cash - self.reserved_cash()
+
+    def _reject(self, order: OrderRequest, message: str) -> OrderEvent:
+        ev = OrderEvent(order.client_order_id, None, OrderStatus.REJECTED, Decimal("0"), None, self._clock(),
+                        Environment.PAPER, True, message)
+        self.events.append(ev)
+        return ev
 
     def capabilities(self) -> Capabilities:
         return Capabilities("paper", frozenset(Market), False, True, None, "", "Local simulator")
@@ -48,6 +80,10 @@ class PaperBroker(BrokerAdapter):
         return self._clock()
 
     def account_snapshot(self, account_id: str) -> AccountSnapshot:
+        with self._lock:
+            return self._snapshot(account_id)
+
+    def _snapshot(self, account_id: str) -> AccountSnapshot:
         pos = tuple(self.positions.values())
         equity = self.cash + sum((p.quantity * p.mark_price * p.instrument.multiplier for p in pos), Decimal("0"))
         return AccountSnapshot(account_id, Environment.PAPER, self.currency, self.cash, equity, pos,
@@ -56,8 +92,22 @@ class PaperBroker(BrokerAdapter):
     def place_order(self, order: OrderRequest) -> OrderEvent:
         if order.environment != Environment.PAPER:
             raise ValueError("paper broker accepts paper orders only")
+        with self._lock:
+            return self._place(order)
+
+    def _place(self, order: OrderRequest) -> OrderEvent:
+        # Idempotency must cover completed orders as well as currently resting orders.
+        # Rejected requests may be retried after the underlying condition is fixed.
+        accepted = any(ev.client_order_id == order.client_order_id and
+                       ev.status in (OrderStatus.SUBMITTED, OrderStatus.FILLED, OrderStatus.CANCELLED)
+                       for ev in self.events)
+        if order.client_order_id in self.resting or accepted:
+            return self._reject(order, "rejected: duplicate client order id")
         px = self._marketable_price(order)
         if px is None:
+            if order.side == Side.BUY and self._cost(order, order.limit_price) > self.available_cash():
+                # Resting BUY reserves its cash now, so two resting orders cannot both count on it.
+                return self._reject(order, "rejected: insufficient paper cash (reserved by resting orders)")
             ev = OrderEvent(order.client_order_id, None, OrderStatus.SUBMITTED, Decimal("0"), None,
                             self._clock(), Environment.PAPER, True, "resting (not marketable)")
             self.resting[order.client_order_id] = order
@@ -69,6 +119,10 @@ class PaperBroker(BrokerAdapter):
         """Re-price resting limit orders against fresh quotes and fill the ones
         that have become marketable. Run on each quote update or timer tick and
         pass every result to ExecutionGateway.on_order_event."""
+        with self._lock:
+            return self._check_resting()
+
+    def _check_resting(self) -> list[tuple[OrderRequest, OrderEvent]]:
         out = []
         for cid, order in list(self.resting.items()):
             px = self._marketable_price(order)
@@ -91,12 +145,10 @@ class PaperBroker(BrokerAdapter):
         mult = order.instrument.multiplier
         signed = order.quantity if order.side == Side.BUY else -order.quantity
         fee = px * order.quantity * mult * self.fee_bps / Decimal("10000")
-        if order.side == Side.BUY and px * order.quantity * mult + fee > self.cash:
-            # A cash account cannot spend money it does not have: no implicit margin.
-            ev = OrderEvent(order.client_order_id, None, OrderStatus.REJECTED, Decimal("0"), None, self._clock(),
-                            Environment.PAPER, True, "rejected: insufficient paper cash")
-            self.events.append(ev)
-            return ev
+        if order.side == Side.BUY and px * order.quantity * mult + fee > self.available_cash():
+            # A cash account cannot spend money it does not have (no implicit margin),
+            # nor cash already reserved for other resting BUY orders.
+            return self._reject(order, "rejected: insufficient paper cash")
         self.cash -= signed * px * mult + fee
         key = order.instrument
         old = self.positions.get(key)
@@ -122,6 +174,10 @@ class PaperBroker(BrokerAdapter):
         return ev
 
     def cancel_order(self, client_order_id: str) -> OrderEvent:
+        with self._lock:
+            return self._cancel(client_order_id)
+
+    def _cancel(self, client_order_id: str) -> OrderEvent:
         if self.resting.pop(client_order_id, None) is None:
             ev = OrderEvent(client_order_id, None, OrderStatus.REJECTED, Decimal("0"), None, self._clock(),
                             Environment.PAPER, True, "cancel rejected: no resting order with this id")
