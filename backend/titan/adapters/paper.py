@@ -96,7 +96,12 @@ class PaperBroker(BrokerAdapter):
             return self._place(order)
 
     def _place(self, order: OrderRequest) -> OrderEvent:
-        if order.client_order_id in self.resting:
+        # Idempotency must cover completed orders as well as currently resting orders.
+        # Rejected requests may be retried after the underlying condition is fixed.
+        accepted = any(ev.client_order_id == order.client_order_id and
+                       ev.status in (OrderStatus.SUBMITTED, OrderStatus.FILLED, OrderStatus.CANCELLED)
+                       for ev in self.events)
+        if order.client_order_id in self.resting or accepted:
             return self._reject(order, "rejected: duplicate client order id")
         px = self._marketable_price(order)
         if px is None:
