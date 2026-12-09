@@ -26,6 +26,10 @@ from titan.config import IBKR_OPTIONS_MAX_SAR, PLANNING_CAPITAL_SAR
 
 DASH = Path(__file__).resolve().parents[3] / "dashboard" / "index.html"
 CMDS = DASH.with_name("commands.html")
+STATIC = DASH.with_name("static")
+STATIC_TYPES = {".js": "text/javascript", ".glb": "model/gltf-binary", ".json": "application/json",
+                ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".png": "image/png",
+                ".jpg": "image/jpeg", ".webp": "image/webp"}
 
 
 class TokenBody(BaseModel):
@@ -63,13 +67,14 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
         if origin and urlparse(origin).hostname not in {h.strip("[]") for h in allowed_hosts}:
             return JSONResponse({"detail": "origin not allowed"}, 403)
         resp = await call_next(request)
-        resp.headers["Cache-Control"] = "no-store"
+        # Static UI assets (no secrets) may be cached briefly; everything else, never.
+        resp.headers["Cache-Control"] = "private, max-age=3600" if request.url.path.startswith("/static/") else "no-store"
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["Referrer-Policy"] = "no-referrer"
         resp.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            "img-src 'self' data: blob:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         return resp
 
     def auth(request: Request, x_titan_token: str = Header(default="")):
@@ -89,6 +94,21 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
     @app.get("/commands", include_in_schema=False)
     def commands_page():
         return FileResponse(CMDS)
+
+    @app.get("/static/{path:path}", include_in_schema=False)
+    def static(path: str):
+        """Public, non-secret UI assets (Three.js, licensed 3D models). Whitelisted types; no traversal."""
+        f = (STATIC / path).resolve()
+        if STATIC.resolve() not in f.parents or not f.is_file() or f.suffix.lower() not in STATIC_TYPES:
+            raise HTTPException(404, "not found")
+        resp = FileResponse(f, media_type=STATIC_TYPES[f.suffix.lower()])
+        return resp
+
+    @app.get("/api/hq", dependencies=[Depends(auth)])
+    def hq():
+        """3D HQ snapshot: units + recent measured activity, market sessions, last review board."""
+        from titan.api import hq as hqdata
+        return hqdata.snapshot(rt)
 
     cmd_cache: dict = {"at": 0.0, "data": None, "last_ok": None}
 

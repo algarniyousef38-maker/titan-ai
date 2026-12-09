@@ -45,6 +45,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   // 3) HQ renders exactly the canonical units
   const org = await page.evaluate(async t => (await fetch('/api/org', { headers: { 'X-Titan-Token': t } })).json(), token);
   await page.click('#nav button[data-tab="hq"]');
+  await page.click('#hqm2');                       // this spec covers the 2D fallback; hq3d.spec.js covers 3D
   await page.waitForSelector('#hq .office');
   const keys = await page.$$eval('#hq .office', es => es.map(e => e.dataset.k));
   ok(keys.length === org.units.length && JSON.stringify([...keys].sort()) === JSON.stringify(org.units.map(u => u.id).sort()), `HQ offices == canonical units (${keys.length})`);
@@ -77,7 +78,8 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   await page.screenshot({ path: shots + '/hq_en_light.png' });
   const m = await browser.newContext({ ...require('playwright').devices['iPhone 13'] });
   const mp = await m.newPage();
-  await mp.goto(base + '/'); await mp.fill('#tok', token); await mp.click('#loginBtn');
+  await mp.goto(base + '/'); await mp.evaluate(() => localStorage.setItem('titan.hqmode', '2d')); await mp.reload();   // 2D spec: don't load 3D
+  await mp.fill('#tok', token); await mp.click('#loginBtn');
   await mp.waitForSelector('#nav button[data-tab="hq"]'); await mp.click('#nav button[data-tab="hq"]');
   await mp.waitForSelector('#hq .office');
   ok(await mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'mobile: no horizontal overflow');
