@@ -4,9 +4,10 @@
 #   scripts\set-secret.ps1 binance_testnet_secret
 #   scripts\set-secret.ps1 telegram_bot_token
 #   scripts\set-secret.ps1 telegram_chat_id
+#   scripts\set-secret.ps1 github_token   (fine-grained, Issues: read-only, this repo only; for /commands panel)
 param([Parameter(Mandatory=$true)]
       [ValidateSet("binance_testnet_key","binance_testnet_secret","telegram_bot_token","telegram_chat_id",
-                   "sahmk_api_key","fred_api_key","alpha_vantage_key")] [string]$Name)
+                   "sahmk_api_key","fred_api_key","alpha_vantage_key","github_token")] [string]$Name)
 $ErrorActionPreference = "Stop"
 $py = Join-Path $PSScriptRoot "..\backend\.venv\Scripts\python.exe"
 if (-not (Test-Path $py)) { throw "Run scripts\setup.ps1 first." }
