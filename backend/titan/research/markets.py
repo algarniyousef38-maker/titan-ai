@@ -509,8 +509,7 @@ def forward_performance(rows: list[dict]) -> list[dict]:
         prev_w = {}
         for a, b in zip(snaps, snaps[1:]):
             syms = [s for s in a["weights"] if s in b["closes"] and s in a["closes"]]
-            if not syms:
-                continue
+            # Empty holdings still require an exit-cost calculation; do not skip flat transitions.
             # Charge both entries and exits, including instruments removed from target weights.
             # A dropped symbol still incurs a closing trade even if it no longer earns returns.
             changed = set(prev_w) | set(a["weights"])
