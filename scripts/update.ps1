@@ -4,17 +4,27 @@
 # It never prints or copies the owner token, never changes config/risk limits, and never deletes data.
 param([string]$Branch = "feat/hq-arabic-ui", [int]$Port = 8766)
 $ErrorActionPreference = "Stop"
+# Windows PowerShell 5.1 turns any stderr line of a native command (git prints progress there)
+# into a terminating error under "Stop". Run git through this helper and check the exit code instead.
+# (Named Invoke-Git, not "Git": PowerShell names are case-insensitive and a "Git" function would call itself.)
+function Invoke-Native([string]$exe, [string[]]$argv, [switch]$AllowFail) {
+  $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+  try { $out = & $exe @argv 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $old }
+  if ($LASTEXITCODE -ne 0 -and -not $AllowFail) { throw "$exe $($argv -join ' ') failed: $($out -join "`n")" }
+  $out }
+function Invoke-Git { Invoke-Native "git" $args }
+function StartTitan { Start-Process powershell -ArgumentList "-NoExit","-File",(Join-Path $PSScriptRoot "start.ps1"),"-Port",$Port }
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
 $backend = Join-Path $root "backend"
 $py = Join-Path $backend ".venv\Scripts\python.exe"
 Set-Location $root
 
 Write-Host "== 1/6 State" -ForegroundColor Cyan
-$before = (git rev-parse --short HEAD).Trim()
-$prevBranch = (git branch --show-current).Trim()
+$before = (Invoke-Git rev-parse --short HEAD).Trim()
+$prevBranch = (Invoke-Git branch --show-current).Trim()
 Write-Host "branch=$prevBranch commit=$before"
-if (git status --porcelain) {
-  git stash push -u -m "pre-update-$(Get-Date -Format yyyyMMddHHmmss)" | Out-Host
+if (Invoke-Git status --porcelain) {
+  Invoke-Git stash push -u -m "pre-update-$(Get-Date -Format yyyyMMddHHmmss)" | Out-Host
   Write-Host "Local changes were stashed (git stash list to see them)." -ForegroundColor Yellow
 }
 
@@ -40,38 +50,38 @@ r=live.execute('SELECT cash,positions FROM paper_book').fetchall(); print('paper
 k=live.execute("SELECT v FROM kv WHERE k='kill_switch'").fetchone(); print('kill_switch', k[0] if k else None)
 "@
 $check | Set-Content (Join-Path $bk "check.py") -Encoding utf8
-$out = & $py (Join-Path $bk "check.py") (Join-Path $backend "data\titan.db") $db
+$out = Invoke-Native $py @((Join-Path $bk "check.py"), (Join-Path $backend "data\titan.db"), $db)
 $out | Tee-Object (Join-Path $bk "before.txt") | Out-Host
 if (-not ($out -match "integrity ok")) { throw "Backup integrity check failed; nothing was changed. Backup: $bk" }
 Write-Host "backup ok: $bk" -ForegroundColor Green
 
 Write-Host "== 4/6 Fetch $Branch" -ForegroundColor Cyan
 $cfgBefore = Get-FileHash (Join-Path $backend "titan\config.py")
-git fetch origin $Branch
-git checkout $Branch
-git merge --ff-only "origin/$Branch"
-$after = (git rev-parse --short HEAD).Trim()
+Invoke-Git fetch origin $Branch | Out-Host
+Invoke-Git checkout $Branch | Out-Host
+Invoke-Git merge --ff-only "origin/$Branch" | Out-Host
+$after = (Invoke-Git rev-parse --short HEAD).Trim()
 
 Write-Host "== 5/6 Tests" -ForegroundColor Cyan
 Set-Location $backend
-& $py -m pip install -q -e ".[api,dev]"
-& $py -m pytest -q
+Invoke-Native $py @("-m","pip","install","-q","-e",".[api,dev]") | Out-Host
+Invoke-Native $py @("-m","pytest","-q") -AllowFail | Out-Host
 if ($LASTEXITCODE -ne 0) {
   Write-Host "Tests failed: going back to $prevBranch ($before). Data untouched." -ForegroundColor Red
-  Set-Location $root; git checkout $prevBranch
-  & (Join-Path $PSScriptRoot "start.ps1") -Port $Port; exit 1
+  Set-Location $root; Invoke-Git checkout $prevBranch | Out-Host
+  StartTitan; exit 1
 }
 $cfgAfter = Get-FileHash (Join-Path $backend "titan\config.py")
 if ($cfgBefore.Hash -ne $cfgAfter.Hash) { Write-Host "NOTE: config.py differs between versions (see git diff $before $after -- backend/titan/config.py)" -ForegroundColor Yellow }
 
 Write-Host "== 6/6 Start and verify" -ForegroundColor Cyan
-Start-Process powershell -ArgumentList "-NoExit","-File",(Join-Path $PSScriptRoot "start.ps1"),"-Port",$Port
+StartTitan
 $ok = $false
 for ($i = 0; $i -lt 60; $i++) {
   try { $r = Invoke-WebRequest "http://127.0.0.1:$Port/" -UseBasicParsing -TimeoutSec 2; if ($r.Content -match 'id="langAr"') { $ok = $true; break } } catch {}
   Start-Sleep 1
 }
-$after2 = & $py (Join-Path $bk "check.py") (Join-Path $backend "data\titan.db") $db
+$after2 = Invoke-Native $py @((Join-Path $bk "check.py"), (Join-Path $backend "data\titan.db"), $db)
 $after2 | Set-Content (Join-Path $bk "after.txt")
 Write-Host "commit $before -> $after ; Arabic UI served: $ok ; backup: $bk"
 Write-Host "before:"; Get-Content (Join-Path $bk "before.txt")
