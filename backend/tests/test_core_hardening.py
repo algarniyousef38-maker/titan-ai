@@ -347,4 +347,4 @@ def test_legacy_missing_kill_record_migrates_engaged(tmp_path):
         kv.initialize(fresh_install=False)
         assert load_fail_closed(kv).engaged
     finally:
-        store.close()
+        store._c.close()
