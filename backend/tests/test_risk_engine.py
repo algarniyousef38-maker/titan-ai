@@ -206,3 +206,21 @@ def test_engine_is_deterministic():
         d = e.evaluate(o, quote(), NOW)
         results.append((d.approved, tuple(d.reasons), tuple(d.checks_passed)))
     assert len(set(results)) == 1
+
+
+def test_exposure_limits_shrink_with_equity_below_allocation(engine):
+    """Gemini triage #1: percent limits use min(allocation, current equity)."""
+    st = engine.state.accounts["ibkr-stk"]
+    a = engine.config.account("ibkr-stk")
+    assert engine.evaluate(order(), quote(), NOW).approved
+    st.current_equity_sar = a.allocation_sar / 4      # equity fell to a quarter of the allocation
+    st.day_start_equity_sar = st.current_equity_sar; st.peak_equity_sar = st.current_equity_sar
+    d = engine.evaluate(order(), quote(ts=NOW + timedelta(seconds=61)), NOW + timedelta(seconds=61))
+    assert {"RISK_PER_TRADE_LIMIT", "MAX_POSITION_EXPOSURE", "ACCOUNT_EXPOSURE_LIMIT"} & set(d.reasons), d.reasons
+
+
+def test_risk_base_never_exceeds_allocation(engine):
+    st = engine.state.accounts["ibkr-stk"]
+    a = engine.config.account("ibkr-stk")
+    st.current_equity_sar = a.allocation_sar * 10
+    assert RiskEngine.risk_base_sar(a, st) == a.allocation_sar

@@ -16,10 +16,11 @@
   Open PowerShell (normal user is fine; Administrator gives more detail
   on virtualization), then:
 
-    Set-ExecutionPolicy -Scope Process Bypass
     .\inspect-windows.ps1 | Tee-Object -FilePath titan-env-report.json
 
-  Paste the JSON output back into the project thread.
+  If the current execution policy blocks the script, stop and report the error.
+  Review the report before sharing it privately. It includes local tool paths
+  and system details.
 #>
 
 $ErrorActionPreference = 'SilentlyContinue'

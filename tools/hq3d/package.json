@@ -1,0 +1,11 @@
+{
+  "name": "titan-hq3d-asset-tools",
+  "private": true,
+  "description": "Rebuilds dashboard/static/hq3d/models/*.glb from the Microsoft Rocketbox library (MIT). Offline tool; not used at runtime.",
+  "type": "module",
+  "dependencies": {
+    "three": "0.187.0",
+    "@gltf-transform/core": "^4",
+    "@gltf-transform/functions": "^4"
+  }
+}
