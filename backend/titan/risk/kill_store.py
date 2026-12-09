@@ -53,13 +53,17 @@ class KvKillSwitchStore:
         """Make sure a record exists, so that a later missing key means tampering or
         corruption (-> engaged), not "never written".
 
-        Older versions wrote the key only when the switch was first engaged; on
-        their databases a missing key meant "off", so it is written as off once.
+        A genuinely fresh install may start released. On a pre-existing database,
+        a missing key is ambiguous (legacy unset vs. lost/corrupt record), so
+        migrate to ENGAGED and require an explicit owner release.
         """
         if self._kv.get(self.MARKER) is not None:
             return
         if self._kv.get(self.KEY) is None:
-            self.save(False, None, "install" if fresh_install else "migration")
+            if fresh_install:
+                self.save(False, None, "install")
+            else:
+                self.save(True, "legacy kill switch state missing; fail-closed", "migration")
         self._kv.put(self.MARKER, True)
 
     def load(self) -> KillState | None:
