@@ -260,7 +260,9 @@ jobs:
           OUT="$RUNNER_TEMP/comment.md"
           echo "## 🔍 مراجعة Gemini CLI — \`${HEAD_SHA:0:7}\`" > "$OUT"
           echo >> "$OUT"
-          if [ "$OUTCOME" = "success" ] && [ -s "$RUNNER_TEMP/review.md" ]; then
+          if [ "$BYTES" -gt 300000 ]; then
+            echo "⛔ لم تُنفذ مراجعة Gemini: حجم الفروقات يتجاوز 300000 بايت. قسّم التغييرات إلى PRs أصغر؛ لا توجد موافقة آلية." >> "$OUT"
+          elif [ "$OUTCOME" = "success" ] && [ -s "$RUNNER_TEMP/review.md" ]; then
             head -c 60000 "$RUNNER_TEMP/review.md" >> "$OUT"
           else
             echo "❌ فشلت المراجعة (gemini=$OUTCOME). راجع السجل." >> "$OUT"
