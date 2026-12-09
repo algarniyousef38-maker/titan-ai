@@ -42,21 +42,37 @@ def test_no_figures_before_any_recorded_activity(client):
     assert d["review"] is None                    # no board decision recorded -> empty hall
 
 
+def _settle(rt, timeout=30.0, quiet=0.6):
+    """Wait until the fire-and-forget agent tasks of a cycle have all finished (slow Windows CI):
+    nothing running and task_log unchanged for `quiet` seconds, so the snapshot and task_log agree."""
+    import time
+    end, last, since = time.monotonic() + timeout, None, time.monotonic()
+    while time.monotonic() < end:
+        n = rt.store.one("SELECT COUNT(*) FROM task_log")
+        if rt.workforce.active_now() or n != last:
+            last, since = n, time.monotonic()
+        elif time.monotonic() - since >= quiet:
+            return
+        time.sleep(0.05)
+    raise AssertionError("background agent tasks did not settle")
+
+
 def test_figures_come_only_from_task_log_within_the_window(client):
     rt, c = client
     rt.cycle()
+    _settle(rt)
     d = c.get("/api/hq").json()
     since = (datetime.now(timezone.utc) - timedelta(minutes=hqdata.RECENT_MIN)).isoformat(timespec="seconds")
     logged = {r["agent_code"]: r["dept"] for r in rt.store.q("SELECT agent_code, dept FROM task_log WHERE ts >= ?", (since,))}
     shown = {a["code"]: k for k, u in d["units"].items() for a in u["recent_agents"]}
     assert shown, "a cycle logs tasks"
-    assert all(code in logged and logged[code] == dept for code, dept in shown.items())
+    bad = {c: (k, logged.get(c)) for c, k in shown.items() if logged.get(c) != k}
+    assert not bad, bad
     assert all(len(u["recent_agents"]) <= 4 for u in d["units"].values())
     # old activity falls out of the window: only agents the pool reports as running right now may remain
     rt.store.exec("UPDATE task_log SET ts = '2000-01-01T00:00:00+00:00'")
     d2 = c.get("/api/hq").json()
-    left = [a for u in d2["units"].values() for a in u["recent_agents"]]
-    assert all(a["running"] and a["ts"] is None for a in left), left   # e.g. a slow background task on Windows CI
+    assert all(u["recent_agents"] == [] for u in d2["units"].values())
 
 
 def test_market_states_distinguish_open_closed_outage_and_not_configured(client):
