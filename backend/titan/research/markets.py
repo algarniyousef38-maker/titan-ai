@@ -639,11 +639,13 @@ def run_all(loader=load_market, markets=("saudi", "us", "crypto")) -> dict:
         q = QUALITY[m]
         issues, bad = validate(al["dates"], al["closes"], **q)
         info["first_pass_issues"] = issues
-        if bad and len(bad) < len(series) // 2:       # drop broken series (recorded), never patch them
-            info["excluded"] = sorted(bad)
-            series = [s for s in series if s.symbol not in bad]
-            al = align(series)
-            issues, bad = validate(al["dates"], al["closes"], **q)
+        # Do not select the backtest universe using full-sample/holdout quality.
+        # A future price shock must never retroactively remove a symbol from
+        # the development universe. Quarantine the entire dataset instead.
+        # A point-in-time quality/universe policy is required before re-enabling.
+        if bad:
+            info["quarantined"] = sorted(bad)
+            issues = list(issues) + ["full-sample quality failure; universe selection quarantined"]
         info.update(aligned_bars=len(al["dates"]), first=al["dates"][0], last=al["dates"][-1],
                     universe=sorted(al["closes"]), dataset_hash=dataset_hash(al["dates"], al["closes"]), issues=issues)
         if issues:
