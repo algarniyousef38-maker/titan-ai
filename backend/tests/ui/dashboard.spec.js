@@ -45,8 +45,8 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   // 3) HQ renders exactly the canonical units
   const org = await page.evaluate(async t => (await fetch('/api/org', { headers: { 'X-Titan-Token': t } })).json(), token);
   await page.click('#nav button[data-tab="hq"]');
-  await page.click('#hqm2');                       // this spec covers the 2D fallback; hq3d.spec.js covers 3D
-  await page.waitForSelector('#hq .office');
+  await page.waitForSelector('#hqm2', { state: 'attached', timeout: 90000 }); await page.$eval('#hqm2', b => b.click());  // DOM click (SwiftShader keeps the main thread busy); this spec covers the 2D fallback; hq3d.spec.js covers 3D
+  await page.waitForSelector('#hq .office', { timeout: 90000 });
   const keys = await page.$$eval('#hq .office', es => es.map(e => e.dataset.k));
   ok(keys.length === org.units.length && JSON.stringify([...keys].sort()) === JSON.stringify(org.units.map(u => u.id).sort()), `HQ offices == canonical units (${keys.length})`);
   const live = await page.$$eval('#hq .office', es => es.map(e => e.querySelectorAll('.worker').length));
