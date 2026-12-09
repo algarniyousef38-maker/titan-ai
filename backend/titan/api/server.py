@@ -235,13 +235,16 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
                        "forecasts": rt.forecasts, "bars_quality": {k: {"ok": v[0], "issue": v[1]} for k, v in rt.bars_ok.items()}},
             "us": {"source": type(rt.stooq).__name__ + " (delayed EOD)", "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat()}
                                                             for s, b in rt.us_bars.items()}, "last_error": rt.stooq.last_error},
+            "saudi": {"source": type(rt.saudi).__name__ + " (delayed EOD, research only)",
+                      "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat()}
+                               for s, b in rt.saudi_bars.items()}, "last_error": getattr(rt.saudi, "last_error", None)},
             "brokers": {
                 "paper": f"connected ({rt.execution_venue})",
                 "binance": "market data: public API (no key). Execution: " + (
                     "Spot TESTNET connected (test funds)" if rt.execution_venue == "Binance Spot testnet"
                     else "not connected (needs testnet keys: scripts/set-secret.ps1)"),
                 "ibkr": "not connected (needs IB Gateway + paper account login on this PC)",
-                "saudi": "not connected (no verified authorized execution API)",
+                "saudi": "execution not connected (no verified authorised broker API); data: delayed daily, research only",
             },
         }
 
@@ -311,6 +314,18 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
     @app.post("/api/research/run", dependencies=[Depends(auth)])
     def research_run():
         f = rt.workforce.submit("research.run", use_cache=False, seed=rt.rng.randrange(1 << 30))
+        return {"queued": True, "done": f.done()}
+
+    @app.get("/api/research/markets", dependencies=[Depends(auth)])
+    def research_markets():
+        """Multi-market lab (Saudi, US, crypto): latest stored report + run history. Research only."""
+        from titan.research import markets as MK
+        return {"protocol": MK.PROTOCOL_VERSION, "runs": MK.latest_runs(rt.store), "latest": MK.latest_report(rt.store),
+                "hypotheses": [{"key": h.key, "ar": h.ar, "source": h.source} for h in MK.HYPOTHESES]}
+
+    @app.post("/api/research/markets/run", dependencies=[Depends(auth)])
+    def research_markets_run():
+        f = rt.workforce.submit("research.markets", use_cache=False)
         return {"queued": True, "done": f.done()}
 
     @app.get("/api/report", dependencies=[Depends(auth)])

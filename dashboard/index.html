@@ -246,10 +246,23 @@ async function load(){
    perms:["/api/permissions","pm"],cmds:["/api/runner","rn"]}[TAB];
   if(TAB==="overview"){[D.eq,D.dept,D.rep,D.pos]=await Promise.all([api("/api/equity"),api("/api/departments"),api("/api/report"),api("/api/positions")])}
   else if(need&&!(TAB==="hq"&&HQM==="3d")) D[need[1]]=await api(need[0]);
+  if(TAB==="research") D.rm=await api("/api/research/markets").catch(()=>null);
   if(TAB==="perms") D.dept=await api("/api/departments");
   render();
  }catch(e){if(e.message!=="401")console.error(e)}
 }
+
+function mktCard(){const R=D.rm;const ar=L==="ar";
+ if(!R||!R.latest)return `<div class="card"><h3>${ar?"أبحاث الأسواق المتعددة":"Multi-market research"}</h3><p class="warn">${ar?"لم يُشغَّل بعد على هذا الجهاز":"not run on this machine yet"}</p></div>`;
+ const X=R.latest,vc=v=>v==="supported"?"pos":v==="not_supported"?"neg":"warn",f=x=>x==null?"—":x.toFixed(2);
+ const sup=X.experiments.filter(e=>e.verdict==="supported").length;
+ return `<div class="card"><h3>${ar?"أبحاث الأسواق المتعددة":"Multi-market research"} <span class="tag mono">${esc(X.protocol)} · ${esc(X.code_hash)}</span></h3>
+ <p class="sub">${ar?"آخر تشغيل":"Last run"}: ${esc(X.run_at)} · ${X.experiments.length} ${ar?"تجربة":"experiments"} · <b class="${sup?"pos":"neg"}">${sup} ${ar?"مدعومة":"supported"}</b> · ${ar?"عدد التشغيلات المحفوظة":"runs kept"}: ${R.runs.length}</p>
+ <table><tr><th>${ar?"السوق":"Market"}</th><th>${t("hyp")}</th><th>${t("verdict")}</th><th>WF-OOS</th><th>${t("holdout")} Sharpe</th><th>B&H</th><th>CAGR</th><th>DD</th><th>${ar?"تكلفة×2":"costs×2"}</th></tr>
+ ${X.experiments.map(e=>{const h=e.holdout||{};return `<tr><td>${esc(e.market)}</td><td class="mono">${esc(e.hypothesis)}</td><td class="${vc(e.verdict)}">${esc(e.verdict)}</td>
+  <td class="mono">${f(e.walk_forward?.sharpe)}</td><td class="mono">${f(h.sharpe)}</td><td class="mono">${f(e.buy_hold_holdout?.sharpe)}</td>
+  <td class="mono">${h.cagr==null?"—":pct(h.cagr)}</td><td class="mono">${h.max_dd==null?"—":pct(-h.max_dd)}</td><td class="mono">${f(e.stress?.costs_x2)}</td></tr>`}).join("")}</table>
+ ${(X.options_research||[]).length?`<p class="sub">${ar?"أوبشن بميزانية 100 ريال (محاكاة، ليست أسعارًا حقيقية)":"100 SAR options (simulated, not real quotes)"}: ${X.options_research.map(o=>`${esc(o.symbol)} ${o.return_on_premium==null?"—":pct(o.return_on_premium)}`).join(" · ")}</p>`:""}</div>`}
 
 function header(){const o=D.ov;if(!o)return;
  const k=o.risk.kill_switch;const b=$("#killBtn");b.textContent=k?t("killed"):t("kill");b.classList.toggle("engaged",k);
@@ -319,7 +332,10 @@ function render(){header();const a=$("#app");if(!D.ov){return}
    <td>${f.vol_horizon!=null?`vol ${pct(f.vol_horizon)} · drift <span class="${cls(f.expected_move_pct)}">${(f.expected_move_pct||0).toFixed(2)}%</span> · hit ${f.direction_hit_rate==null?"—":pct(f.direction_hit_rate,0)}`:"—"}</td>
    <td>${bq.ok?"✓":`<span class="warn">${esc(bq.issue||"")}</span>`}</td><td>${ftime(q.ts)}</td></tr>`}).join("")}</table></div>
   <div class="card" style="margin-top:12px"><h3>US — ${esc(m.us.source)}</h3>${m.us.last_error?`<p class="warn">${esc(m.us.last_error)}</p>`:""}
-  <table>${Object.entries(m.us.last).map(([s,v])=>`<tr><td><b>${s}</b></td><td class="mono">${num(v.close)}</td><td>${v.date}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>`}}
+  <table>${Object.entries(m.us.last).map(([s,v])=>`<tr><td><b>${s}</b></td><td class="mono">${num(v.close)}</td><td>${v.date}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>
+  ${m.saudi?`<div class="card" style="margin-top:12px"><h3>${L==="ar"?"السوق السعودي (تداول)":"Saudi (Tadawul)"} — ${esc(m.saudi.source)}</h3>${m.saudi.last_error?`<p class="warn">${esc(m.saudi.last_error)}</p>`:""}
+  <p class="sub warn">${L==="ar"?"بيانات يومية مؤجلة للمراقبة والبحث فقط؛ لا تُستخدم لفتح صفقات.":"Delayed daily data for monitoring and research only; never used to open trades."}</p>
+  <table>${Object.entries(m.saudi.last).map(([s,v])=>`<tr><td dir="ltr" style="text-align:start"><b>${esc(s)}</b></td><td class="mono">${num(v.close)}</td><td>${esc(v.date)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>`:""}`}}
  if(TAB==="positions"){const p=D.pos;if(p){
   h+=`<div class="card"><h3>${t("positions")}</h3><table><tr><th>${t("symbol")}</th><th>${t("qty")}</th><th>${t("avg")}</th><th>${t("mark")}</th><th>${t("upnl")} SAR</th><th>${t("stop")}</th><th>${t("take")}</th></tr>
   ${p.positions.map(x=>`<tr><td><b>${x.symbol}</b></td><td class="mono">${x.qty}</td><td class="mono">${num(x.avg,4)}</td><td class="mono">${num(x.mark,4)}</td>
@@ -333,7 +349,8 @@ function render(){header();const a=$("#app");if(!D.ov){return}
   <td class="mono sub">${esc(Object.entries(s.metrics).map(([k,v])=>k+"="+(typeof v==="number"?v.toFixed(3):v)).join(" "))}</td><td>${ftime(s.ts)}<div class="sub">${esc(s.note)}</div></td></tr>`).join("")}</table></div>`}
  if(TAB==="research"&&D.rs){const R=D.rs;const last={};R.experiments.forEach(e=>{if(!last[e.hypothesis])last[e.hypothesis]=e});
   const vc=v=>v==="supported"?"pos":v==="not_supported"?"neg":"warn";
-  h+=`<p class="note">${t("lab_note")}</p><p><button class="btn" id="runLab">${t("runlab")}</button></p>
+  h+=`<p class="note">${t("lab_note")}</p><p><button class="btn" id="runLab">${t("runlab")}</button> <button class="btn" id="runMkt">${L==="ar"?"تشغيل أبحاث الأسواق (السعودي/الأمريكي/الكريبتو)":"Run multi-market research (Saudi/US/crypto)"}</button></p>
+  ${mktCard()}
   <div class="card"><h3>${t("research")}</h3><table><tr><th>${t("hyp")}</th><th>${t("verdict")}</th><th>${t("holdout")}</th><th>buy&hold</th><th>stress (fees×2 / delay)</th><th>trials</th></tr>
   ${R.catalog.map(c=>{const e=last[c.key];const ho=e?.holdout||{};const bh=e?.baselines?.buy_hold||{};
    return `<tr><td><b>${esc(L==="ar"?c.ar:c.en)}</b><div class="sub">${esc(c.assumptions)}</div><div class="sub">✗ ${esc(c.falsify)}</div>
@@ -390,6 +407,7 @@ function render(){header();const a=$("#app");if(!D.ov){return}
  if(keep3&&TAB==="hq"&&HQM==="3d"){const sl=$("#hq3slot");if(sl){sl.appendChild(HQ3.host);HQ3.host.focus({preventScroll:true})}}
  a.querySelectorAll(".dept").forEach(el=>el.onclick=()=>openDept(el.dataset.k));
  if(TAB==="hq"){wireHQMode();HQM==="3d"?wireHQ3():wireHQ()}else if(HQ3.api)HQ3.api.stop();
+ const rmk=document.getElementById("runMkt");if(rmk)rmk.onclick=async()=>{rmk.disabled=true;await api("/api/research/markets/run",{method:"POST"});setTimeout(load,15000)};
  const rl=document.getElementById("runLab");if(rl)rl.onclick=async()=>{rl.disabled=true;await api("/api/research/run",{method:"POST"});setTimeout(load,4000)};
 }
 

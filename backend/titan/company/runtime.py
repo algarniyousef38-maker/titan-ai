@@ -31,7 +31,7 @@ from titan.domain.models import (AccountSnapshot, Environment, Instrument, Inten
                                  Position, Side)
 from titan.execution.gateway import ExecutionGateway
 from titan.llm.router import ModelRouter
-from titan.market.feeds import BinancePublic, EdgarFacts, FeedError, StooqDaily
+from titan.market.feeds import BinancePublic, EdgarFacts, FeedError, StooqDaily, YahooDaily
 from titan.risk.engine import RiskEngine
 from titan.risk.state import AccountState, RiskState
 from titan.scheduling.sessions import SessionCalendar
@@ -47,6 +47,8 @@ MARK_MAX_AGE_S = 300          # a quote older than this is not used to mark a po
 RESTING_TTL_S = 900           # unfilled paper limit entries are cancelled after this
 WATCHLIST = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT"]
 US_WATCH = ["AAPL", "MSFT", "NVDA", "SPY"]
+# Tadawul: index + liquid large caps (delayed research feed; monitoring only, never order quotes)
+SAUDI_WATCH = ["^TASI.SR", "2222.SR", "1120.SR", "2010.SR", "7010.SR", "1180.SR"]
 
 
 class StoreNotifier(Notifier):
@@ -62,7 +64,7 @@ class StoreNotifier(Notifier):
 class CompanyRuntime:
     def __init__(self, data_dir: str | Path = "data", bind_host: str = "127.0.0.1", interval: str = "15m",
                  binance: BinancePublic | None = None, stooq: StooqDaily | None = None, max_workers: int = 8,
-                 secret_store=None, seed: int | None = None):
+                 secret_store=None, seed: int | None = None, saudi=None):
         self.data_dir = Path(data_dir)
         self.store = Store(self.data_dir / "titan.db") if str(data_dir) != ":memory:" else Store(":memory:")
         self.bind_host = bind_host
@@ -74,12 +76,17 @@ class CompanyRuntime:
         if stooq is None and self.secrets_has("alpha_vantage_key"):
             from titan.market.feeds import AlphaVantageDaily
             stooq = AlphaVantageDaily(secret_store.get("alpha_vantage_key"))
-        self.stooq = stooq or StooqDaily()
+        injected = stooq is not None
+        # Stooq now bot-checks (2026-12); Yahoo's delayed daily chart is the free default for US + Saudi.
+        self.stooq = stooq or YahooDaily()
+        # Saudi delayed daily feed. Tests inject a fake US feed and get the same fake here (no network).
+        self.saudi = saudi or (stooq if injected else YahooDaily())
         self.sec_ua = os.environ.get("TITAN_SEC_UA")
         self.edgar = EdgarFacts(self.sec_ua)
         self._secrets = secret_store
         self.rng = random.Random(seed)
         self.quotes, self.bars, self.bars_ok, self.forecasts, self.us_bars = {}, {}, {}, {}, {}
+        self.saudi_bars: dict = {}
         self.cycle_no = 0
         self.last_cycle: dict = {}
         self.running = False
@@ -652,6 +659,8 @@ class CompanyRuntime:
                 W.submit("quant.backtest", symbol=s, params=p)
         if self.cycle_no % 1440 == 4:    # research lab: once a day on fresh daily bars (research only)
             W.submit("research.run", use_cache=False, seed=self.rng.randrange(1 << 30))
+        if self.cycle_no % 1440 == 6:    # multi-market lab (Saudi, US, crypto): once a day, research only
+            W.submit("research.markets", use_cache=False)
         if self.cycle_no % 360 == 2:     # ~every 6 h at 60 s cycles (research only; no auto-promotion)
             seed = self.rng.randrange(1 << 30)
             W.submit("strategy.mutate", use_cache=False, params=p, seed=seed)

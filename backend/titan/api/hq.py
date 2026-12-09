@@ -62,8 +62,11 @@ def markets(rt, now: datetime | None = None) -> dict:
                         type(rt.stooq).__name__ + " (delayed EOD)", None, us_err),
         # Options need IB Gateway + a paper login on the owner's PC; not connected here.
         "us_options": ("not_configured", None, None, "IBKR not connected"),
-        # No verified authorised Saudi data/execution API is configured.
-        "saudi_equities": ("not_configured", None, None, "no authorised Saudi feed configured"),
+        # Delayed daily research feed only; no licensed real-time feed or authorised execution API.
+        "saudi_equities": ("error" if getattr(rt.saudi, "last_error", None) else
+                           ("delayed_eod" if rt.saudi_bars else "no_data_yet"),
+                           type(rt.saudi).__name__ + " (delayed EOD, research only)", None,
+                           getattr(rt.saudi, "last_error", None)),
     }
     out = {}
     for key, (feed, source, last_ok, err) in feeds.items():

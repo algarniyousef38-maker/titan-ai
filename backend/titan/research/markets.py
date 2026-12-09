@@ -30,7 +30,9 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, timezone
 from typing import Callable
 
-PROTOCOL_VERSION = "mkt-v2"
+PROTOCOL_VERSION = "mkt-v3"
+# v3: + trend_monthly and dual_momentum (low-turnover designs for a 5,000 SAR account where the USD 1
+#     minimum ticket dominated v2). Earlier hypotheses and grids unchanged; the Bonferroni family grows.
 # v1 (run 48312749061): equities/crypto validator rejected Saudi Eid holidays as gaps; v1 US results kept in
 #     docs/research. v2: market-aware data-quality limits, broken series excluded (recorded), and a new
 #     hypothesis vol_managed_band (v1 vol_managed lost everything to daily $1 minimum tickets). v1 grids unchanged.
@@ -149,6 +151,25 @@ def w_volmanaged_band(data, syms, p, i, state):
     return {s: old / len(syms) for s in syms}
 
 
+def w_trend_monthly(data, syms, p, i, state):
+    """Price above its slow SMA, checked only every `every` bars (Faber-style monthly timing)."""
+    if state.get("next", -1) > i and "w" in state:
+        return state["w"]
+    j = i - 1
+    w = {}
+    for s in syms:
+        sl = _sma(data[s], p["slow"], j)
+        w[s] = 1 / len(syms) if sl is not None and data[s][j] > sl else 0.0
+    state["w"], state["next"] = w, i + p["every"]
+    return w
+
+
+def w_dual_momentum(data, syms, p, i, state):
+    """Antonacci-style: hold the single strongest asset over `look` bars if its return is positive,
+    otherwise cash; re-decided every `hold` bars."""
+    return w_xsmom(data, syms, {"look": p["look"], "hold": p["hold"], "top": 1}, i, state)
+
+
 def w_reversal(data, syms, p, i, state):
     j = i - 1
     held = state.setdefault("held", {})
@@ -215,6 +236,14 @@ HYPOTHESES = (
     Hyp("vol_managed_band", "تعرض مُدار بالتقلب مع نطاق عدم تداول", "https://doi.org/10.1111/jofi.12513 + no-trade band",
         w_volmanaged_band, {m: tuple({**g, "band": 0.25} for g in grid)
                             for m, grid in (("saudi", _EQ_VOL), ("us", _EQ_VOL), ("crypto", _CR_VOL))}),
+    Hyp("trend_monthly", "اتجاه شهري منخفض التداول", "https://doi.org/10.3905/jpm.2007.674792 (Faber 2007, monthly)",
+        w_trend_monthly, {"saudi": ({"slow": 200, "every": 21}, {"slow": 100, "every": 21}, {"slow": 150, "every": 10}),
+                          "us": ({"slow": 200, "every": 21}, {"slow": 100, "every": 21}, {"slow": 150, "every": 10}),
+                          "crypto": ({"slow": 50, "every": 7}, {"slow": 100, "every": 7}, {"slow": 150, "every": 14})}),
+    Hyp("dual_momentum", "الزخم المزدوج", "Antonacci (2014), Dual Momentum Investing; https://doi.org/10.2139/ssrn.2042750",
+        w_dual_momentum, {"saudi": ({"look": 252, "hold": 21}, {"look": 126, "hold": 21}, {"look": 189, "hold": 21}),
+                          "us": ({"look": 252, "hold": 21}, {"look": 126, "hold": 21}, {"look": 189, "hold": 21}),
+                          "crypto": ({"look": 90, "hold": 7}, {"look": 60, "hold": 14}, {"look": 120, "hold": 7})}),
     Hyp("st_reversal", "ارتداد قصير المدى", "https://doi.org/10.1111/j.1540-6261.1990.tb05110.x (Jegadeesh 1990)",
         w_reversal, {"saudi": _EQ_REV, "us": _EQ_REV, "crypto": _CR_REV}),
     Hyp("rsi2_mr", "ارتداد RSI(2) فوق متوسط 200", "Connors & Alvarez (2008), Short Term Trading Strategies That Work",
@@ -435,6 +464,43 @@ def options_feasibility(dates: list[str], closes: list[float], symbol: str, budg
             "return_on_premium": (got / spent - 1) if spent else None,
             "assumptions": f"BSM, IV = {iv_over_rv} x 20d realized vol, r=4%, spread {spread_frac:.0%}, "
                            f"${fee}/contract, 30-day calls, held to expiry. Simulated prices, not real quotes."}
+
+
+# --------------------------------------------------------------- persistence (append-only)
+
+MKT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS mkt_run (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT, protocol TEXT, code_hash TEXT, experiments INTEGER,
+  supported INTEGER, report TEXT);
+CREATE TRIGGER IF NOT EXISTS mkt_run_no_u BEFORE UPDATE ON mkt_run BEGIN SELECT RAISE(ABORT,'append-only'); END;
+CREATE TRIGGER IF NOT EXISTS mkt_run_no_d BEFORE DELETE ON mkt_run BEGIN SELECT RAISE(ABORT,'append-only'); END;
+"""
+
+
+def ensure_schema(store) -> None:
+    store._c.executescript(MKT_SCHEMA)
+
+
+def record_run(store, rep: dict) -> int:
+    """Every run is kept, whatever its verdicts."""
+    ensure_schema(store)
+    sup = sum(1 for e in rep["experiments"] if e["verdict"] == "supported")
+    cur = store.exec("INSERT INTO mkt_run(created,protocol,code_hash,experiments,supported,report) VALUES(?,?,?,?,?,?)",
+                     (rep["run_at"], rep["protocol"], rep["code_hash"], len(rep["experiments"]), sup,
+                      json.dumps(rep, default=str).replace("NaN", "null")))
+    return cur.lastrowid
+
+
+def latest_runs(store, limit: int = 10) -> list[dict]:
+    ensure_schema(store)
+    return store.q("SELECT id, created, protocol, code_hash, experiments, supported FROM mkt_run "
+                   "ORDER BY id DESC LIMIT ?", (limit,))
+
+
+def latest_report(store) -> dict | None:
+    ensure_schema(store)
+    row = store.one("SELECT report FROM mkt_run ORDER BY id DESC LIMIT 1")
+    return json.loads(row) if row else None
 
 
 # --------------------------------------------------------------- driver

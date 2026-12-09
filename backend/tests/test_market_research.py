@@ -162,3 +162,33 @@ def test_probe_reports_failures_honestly(monkeypatch):
 
 def test_probe_ibkr_check_only_uses_paper_ports():
     assert set(probe.IBKR_PAPER_PORTS) <= {7497, 4002}
+
+
+def test_runs_are_recorded_append_only(tmp_path):
+    from titan.store.db import Store
+    st = Store(tmp_path / "t.db")
+    rep = M.run_all(loader=_loader, markets=("us",))
+    rid = M.record_run(st, rep)
+    assert M.latest_runs(st)[0]["id"] == rid and M.latest_report(st)["protocol"] == M.PROTOCOL_VERSION
+    import sqlite3
+    with pytest.raises(sqlite3.DatabaseError):
+        st.exec("DELETE FROM mkt_run")
+    with pytest.raises(sqlite3.DatabaseError):
+        st.exec("UPDATE mkt_run SET supported=99")
+
+
+def test_runtime_function_and_api(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from fakes import DictSecrets, FakeBinance, FakeStooq
+    from titan.api.server import create_app
+    from titan.company.runtime import CompanyRuntime
+    monkeypatch.setattr(M, "load_market", _loader)
+    rt = CompanyRuntime(tmp_path, binance=FakeBinance(), stooq=FakeStooq(), secret_store=DictSecrets(), seed=1)
+    r = rt.workforce.run("research.markets", use_cache=False)
+    assert r.status == "ok" and r.data["experiments"] == 3 * len(M.HYPOTHESES)
+    assert not rt.broker.positions                       # research never trades
+    c = TestClient(create_app(rt, start_loop=False))
+    assert c.get("/api/research/markets").status_code == 401
+    j = c.get("/api/research/markets", headers={"X-Titan-Token": rt.owner_token}).json()
+    assert j["runs"][0]["experiments"] == 3 * len(M.HYPOTHESES) and j["latest"]["experiments"]
+    rt.workforce.shutdown()
