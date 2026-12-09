@@ -511,7 +511,11 @@ def forward_performance(rows: list[dict]) -> list[dict]:
             syms = [s for s in a["weights"] if s in b["closes"] and s in a["closes"]]
             if not syms:
                 continue
-            tc = sum(cost.trade_cost(abs(a["weights"][s] - prev_w.get(s, 0.0))) for s in syms)
+            # Charge both entries and exits, including instruments removed from target weights.
+            # A dropped symbol still incurs a closing trade even if it no longer earns returns.
+            changed = set(prev_w) | set(a["weights"])
+            tc = sum(cost.trade_cost(abs(a["weights"].get(s, 0.0) - prev_w.get(s, 0.0)))
+                     for s in changed)
             r = sum(a["weights"][s] * (b["closes"][s] / a["closes"][s] - 1) for s in syms) - tc
             eq *= 1 + r
             bh *= 1 + sum(b["closes"][s] / a["closes"][s] - 1 for s in syms) / len(syms)
