@@ -20,7 +20,11 @@ def test_saudi_week_and_unknown_holidays_fail_closed():
     assert (o.hour, c.hour) == (7, 12)                                   # 10:00-15:00 Riyadh (UTC+3)
     assert C.session("saudi_equities", date(2026, 12, 11)) is None      # Friday
     st = C.status("saudi_equities", datetime(2026, 12, 6, 8, 0, tzinfo=timezone.utc))
-    assert st["calendar_complete"] is False and st["open"] is False      # Eid dates not loaded: not tradable
+    assert st["calendar_complete"] is True and st["open"] is True        # 2026 announced holidays loaded
+    st = C.status("saudi_equities", datetime(2027, 1, 3, 8, 0, tzinfo=timezone.utc))
+    assert st["calendar_complete"] is False and st["open"] is False      # 2027 not announced: not tradable
+    assert C.session("saudi_equities", date(2026, 3, 18)) is None        # Eid al-Fitr closure
+    assert C.session("saudi_equities", date(2026, 3, 24)) is not None    # resumed
     assert C.settlement_date("saudi_equities", date(2026, 12, 10)) == date(2026, 12, 14)  # Thu -> T+2 = Mon
 
 

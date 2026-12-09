@@ -23,6 +23,8 @@ from pydantic import BaseModel
 from titan.company.departments import PERMISSIONS
 from titan.company.runtime import ACCOUNT, CompanyRuntime
 from titan.config import IBKR_OPTIONS_MAX_SAR, PLANNING_CAPITAL_SAR
+from titan.unified.execution import paper_trading_enabled
+from titan.unified.sessions import MarketSessionManager
 
 DASH = Path(__file__).resolve().parents[3] / "dashboard" / "index.html"
 CMDS = DASH.with_name("commands.html")
@@ -39,6 +41,14 @@ class TokenBody(BaseModel):
 class KillBody(BaseModel):
     reason: str = "owner pressed emergency stop"
     flatten: bool = False
+
+
+def _canon(s: str) -> str:
+    from titan.unified.symbols import SymbolError, canonical
+    try:
+        return canonical(s)
+    except SymbolError:
+        return s
 
 
 def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -> FastAPI:
@@ -236,8 +246,12 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
             "us": {"source": type(rt.stooq).__name__ + " (delayed EOD)", "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat()}
                                                             for s, b in rt.us_bars.items()}, "last_error": rt.stooq.last_error},
             "saudi": {"source": type(rt.saudi).__name__ + " (delayed EOD, research only)",
-                      "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat()}
+                      "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat(),
+                                   "symbol": _canon(s), "currency": "SAR"}
                                for s, b in rt.saudi_bars.items()}, "last_error": getattr(rt.saudi, "last_error", None)},
+            "us_unified": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat(), "symbol": _canon(s),
+                               "currency": "USD"} for s, b in rt.us_bars.items()},
+            "unified_sessions": MarketSessionManager().all(),
             "brokers": {
                 "paper": f"connected ({rt.execution_venue})",
                 "binance": "market data: public API (no key). Execution: " + (
@@ -329,6 +343,27 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
     def research_markets_run():
         f = rt.workforce.submit("research.markets", use_cache=False)
         return {"queued": True, "done": f.done()}
+
+    @app.get("/api/unified/sessions", dependencies=[Depends(auth)])
+    def unified_sessions():
+        return MarketSessionManager().all()
+
+    @app.get("/api/unified/providers", dependencies=[Depends(auth)])
+    def unified_providers():
+        return {"providers": rt.data_router.status(), "paper_trading": paper_trading_enabled(),
+                "live_routing": "not available in code"}
+
+    @app.get("/api/unified/quote", dependencies=[Depends(auth)])
+    def unified_quote(symbol: str = Query(..., max_length=20)):
+        from titan.unified.data import ProviderError
+        from titan.unified.symbols import SymbolError
+        try:
+            r = rt.data_router.get_quote(symbol)
+        except SymbolError as e:
+            raise HTTPException(400, str(e))
+        except ProviderError as e:
+            raise HTTPException(503, str(e)[:300])
+        return {"quote": r.value.to_dict(), "provider": r.provider, "delayed": r.delayed, "skipped": r.skipped}
 
     @app.get("/api/report", dependencies=[Depends(auth)])
     def report():

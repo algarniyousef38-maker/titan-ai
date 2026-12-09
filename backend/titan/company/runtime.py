@@ -87,6 +87,8 @@ class CompanyRuntime:
         self.rng = random.Random(seed)
         self.quotes, self.bars, self.bars_ok, self.forecasts, self.us_bars = {}, {}, {}, {}, {}
         self.saudi_bars: dict = {}
+        from titan.unified.data import MarketDataRouter
+        self.data_router = MarketDataRouter.default(secret_store)   # SA:/US: routing; fetches only when asked
         self.cycle_no = 0
         self.last_cycle: dict = {}
         self.running = False

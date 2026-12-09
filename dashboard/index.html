@@ -252,6 +252,16 @@ async function load(){
  }catch(e){if(e.message!=="401")console.error(e)}
 }
 
+function money(v,c){if(v==null)return "—";const n=Number(v).toLocaleString(L==="ar"?"ar-SA":"en-US",{minimumFractionDigits:2,maximumFractionDigits:2});return c==="USD"?`$${n}`:c==="SAR"?`${n} ر.س`:`${n} ${esc(c)}`}
+function sessCard(S){if(!S)return "";const ar=L==="ar";
+ const PH={open:["مفتوح","open","pos"],pre_open:["مزاد الافتتاح","pre-open","warn"],closing_auction:["مزاد الإغلاق","closing auction","warn"],trade_at_last:["التداول على سعر الإغلاق","trade-at-last","warn"],pre_market:["ما قبل الافتتاح","pre-market","warn"],after_hours:["ما بعد الإغلاق","after-hours","warn"],closed:["مغلق","closed","neg"]};
+ const name={SA:ar?"السوق السعودي (تداول)":"Saudi (Tadawul)",US:ar?"السوق الأمريكي (NYSE/Nasdaq)":"US (NYSE/Nasdaq)"};
+ return `<div class="card"><h3>${ar?"جلسات الأسواق (بتوقيت الرياض)":"Market sessions (Riyadh time)"}</h3><table>
+ ${Object.values(S).map(x=>{const p=PH[x.phase]||[x.phase,x.phase,"warn"];return `<tr><td><b>${name[x.market]||esc(x.market)}</b> <span class="tag">${x.currency==="SAR"?"ر.س":"$"}</span></td>
+  <td><span class="tag ${p[2]}">${esc(ar?p[0]:p[1])}</span>${x.holiday_calendar_complete?"":` <span class="tag warn">${ar?"تقويم العطل غير مكتمل: لا تداول":"holiday calendar incomplete: not tradable"}</span>`}</td>
+  <td class="sub mono" dir="ltr">${x.today_riyadh.map(([n,a,b])=>`${esc(n)} ${a}–${b}`).join(" · ")||(ar?"لا جلسة اليوم":"no session today")}</td>
+  <td class="sub">${ar?"الافتتاح القادم":"next open"}: <span class="mono" dir="ltr">${esc(x.next_open_riyadh||"—")}</span></td></tr>`}).join("")}</table></div>`}
+
 function mktCard(){const R=D.rm;const ar=L==="ar";
  if(!R||!R.latest)return `<div class="card"><h3>${ar?"أبحاث الأسواق المتعددة":"Multi-market research"}</h3><p class="warn">${ar?"لم يُشغَّل بعد على هذا الجهاز":"not run on this machine yet"}</p></div>`;
  const X=R.latest,vc=v=>v==="supported"?"pos":v==="not_supported"?"neg":"warn",f=x=>x==null?"—":x.toFixed(2);
@@ -329,7 +339,7 @@ function render(){header();const a=$("#app");if(!D.ov){return}
    <div class="sub" style="margin-top:6px;min-height:36px">${esc((d.last_summary||"").slice(0,110))}</div></div>`).join("")+`</div>`;
  }
  if(TAB==="markets"){const m=D.mk;if(m){
-  h+=`<div class="card"><h3>${t("brokers")}</h3><table>${Object.entries(m.brokers).map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td>${esc(v)}</td></tr>`).join("")}</table></div>
+  h+=`${sessCard(m.unified_sessions)}<div class="card" style="margin-top:12px"><h3>${t("brokers")}</h3><table>${Object.entries(m.brokers).map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td>${esc(v)}</td></tr>`).join("")}</table></div>
   <div class="card" style="margin-top:12px"><h3>${t("quotes")} — ${esc(m.crypto.source||"")}</h3>${m.crypto.last_error?`<p class="neg">${esc(m.crypto.last_error)}</p>`:""}
   <table><tr><th>${t("symbol")}</th><th>bid</th><th>ask</th><th>spread bps</th><th>${t("forecast")} (24 bars)</th><th>data</th><th>${t("time")}</th></tr>
   ${Object.entries(m.crypto.quotes).map(([s,q])=>{const f=m.crypto.forecasts[s]||{},bq=m.crypto.bars_quality[s]||{};
@@ -337,10 +347,10 @@ function render(){header();const a=$("#app");if(!D.ov){return}
    <td>${f.vol_horizon!=null?`vol ${pct(f.vol_horizon)} · drift <span class="${cls(f.expected_move_pct)}">${(f.expected_move_pct||0).toFixed(2)}%</span> · hit ${f.direction_hit_rate==null?"—":pct(f.direction_hit_rate,0)}`:"—"}</td>
    <td>${bq.ok?"✓":`<span class="warn">${esc(bq.issue||"")}</span>`}</td><td>${ftime(q.ts)}</td></tr>`}).join("")}</table></div>
   <div class="card" style="margin-top:12px"><h3>US — ${esc(m.us.source)}</h3>${m.us.last_error?`<p class="warn">${esc(m.us.last_error)}</p>`:""}
-  <table>${Object.entries(m.us.last).map(([s,v])=>`<tr><td><b>${s}</b></td><td class="mono">${num(v.close)}</td><td>${v.date}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>
+  <table>${Object.entries(m.us_unified||m.us.last).map(([s,v])=>`<tr><td dir="ltr" style="text-align:start"><b>${esc(v.symbol||s)}</b></td><td class="mono">${money(v.close,v.currency||"USD")}</td><td>${esc(v.date)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>
   ${m.saudi?`<div class="card" style="margin-top:12px"><h3>${L==="ar"?"السوق السعودي (تداول)":"Saudi (Tadawul)"} — ${esc(m.saudi.source)}</h3>${m.saudi.last_error?`<p class="warn">${esc(m.saudi.last_error)}</p>`:""}
   <p class="sub warn">${L==="ar"?"بيانات يومية مؤجلة للمراقبة والبحث فقط؛ لا تُستخدم لفتح صفقات.":"Delayed daily data for monitoring and research only; never used to open trades."}</p>
-  <table>${Object.entries(m.saudi.last).map(([s,v])=>`<tr><td dir="ltr" style="text-align:start"><b>${esc(s)}</b></td><td class="mono">${num(v.close)}</td><td>${esc(v.date)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>`:""}`}}
+  <table>${Object.entries(m.saudi.last).map(([s,v])=>`<tr><td dir="ltr" style="text-align:start"><b>${esc(v.symbol||s)}</b></td><td class="mono">${money(v.close,v.currency||"SAR")}</td><td>${esc(v.date)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>`:""}`}}
  if(TAB==="positions"){const p=D.pos;if(p){
   h+=`<div class="card"><h3>${t("positions")}</h3><table><tr><th>${t("symbol")}</th><th>${t("qty")}</th><th>${t("avg")}</th><th>${t("mark")}</th><th>${t("upnl")} SAR</th><th>${t("stop")}</th><th>${t("take")}</th></tr>
   ${p.positions.map(x=>`<tr><td><b>${x.symbol}</b></td><td class="mono">${x.qty}</td><td class="mono">${num(x.avg,4)}</td><td class="mono">${num(x.mark,4)}</td>
