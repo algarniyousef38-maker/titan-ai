@@ -63,7 +63,19 @@ What the runs showed:
    They won in 2 to 6 % of months and lost 62 to 85 % of the premium over 2007-2026 (SPY, QQQ, IWM).
    Under the current cap, buying options is closer to a lottery ticket than a strategy.
 
-## Known biases
+## Known biases and limitations (see the review on PR #35)
+
+- **Coverage:** each universe is a small, hand-picked set (7 to 8 Saudi large caps, 6 US ETFs, 4 crypto majors).
+  It is a sample, not the whole Saudi or US market, and no result here generalises to all securities.
+- **Data cleaning is point-in-time with respect to the holdout:** a series is excluded only for a fault found
+  *before* the holdout. That pass is declared in the report as `cleaning_pass`. A fault inside the holdout quarantines the
+  market, so the holdout never decides the universe. The pass still sees the whole development period, so early
+  development folds are not fully point-in-time. A per-date investable universe is future work.
+- **Walk-forward** uses 4 out-of-sample folds, each chosen on earlier folds only. The holdout is the same final period for
+  every protocol revision (v1 → v3), so it is no longer untouched for later revisions. A separate date-frozen test
+  set is the forward paper record (`mkt_forward`), which starts after the candidates were fixed.
+- **Still-forming bars** are dropped using our own exchange calendar: the bar is kept only once the session, including the closing
+  auction, ended at least 30 minutes earlier. Provider metadata is never trusted for this.
 
 - Universes are today's large caps and ETFs, so there is survivorship bias. This favours buy-and-hold and momentum.
 - Yahoo data is unofficial and corporate actions are not always adjusted (see Maaden). A licensed feed is needed before any live use.

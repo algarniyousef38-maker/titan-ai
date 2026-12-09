@@ -87,16 +87,45 @@ def test_missing_data_is_recorded_as_unavailable_not_skipped():
     assert len(rep["experiments"]) == len(M.HYPOTHESES)
 
 
-def test_broken_series_quarantines_whole_market_instead_of_holdout_selection():
+def test_broken_series_before_holdout_is_excluded_by_declared_cleaning_pass():
     def loader(market):
         s = _series("A", 1500, 1)
-        s.close[701:] = [x * 3 for x in s.close[701:]]          # unadjusted 3:1 corporate action
+        s.close[701:] = [x * 3 for x in s.close[701:]]          # unadjusted 3:1 action, before the holdout
         return [s] + [_series(x, 1500, k + 2) for k, x in enumerate("BCD")], {}
     rep = M.run_all(loader=loader, markets=("crypto",))
     info = rep["markets"]["crypto"]
-    assert info["quarantined"] == ["A"] and "A" in info["universe"]
-    assert any("A:" in x for x in info["first_pass_issues"])
-    assert {e["verdict"] for e in rep["experiments"]} == {"invalid_data"}
+    assert info["excluded"] == ["A"] and "A" not in info["universe"]
+    assert info["cleaning_pass"]["excluded"] == ["A"] and info["cleaning_pass"]["uses_data_until"] < "2022"
+    assert {e["verdict"] for e in rep["experiments"]} <= {"supported", "not_supported"}
+
+
+def test_holdout_corruption_quarantines_and_never_changes_universe():
+    def loader_clean(market):
+        return [_series(x, 1500, k + 1) for k, x in enumerate("ABCD")], {}
+
+    def loader_late(market):
+        out, _ = loader_clean(market)
+        out[0].close[1400:] = [x * 3 for x in out[0].close[1400:]]   # shock inside the holdout
+        return out, {}
+    clean = M.run_all(loader=loader_clean, markets=("crypto",))["markets"]["crypto"]
+    late = M.run_all(loader=loader_late, markets=("crypto",))
+    info = late["markets"]["crypto"]
+    assert info.get("excluded") is None and info["universe"] == clean["universe"]   # future-corruption invariance
+    assert info["quarantined"] == ["A"]
+    assert {e["verdict"] for e in late["experiments"]} == {"invalid_data"}
+
+
+def test_forward_costs_charge_exits():
+    rows = [{"market": "us", "hypothesis": "h", "params": {}, "asof": "2026-01-01",
+             "weights": {"SPY": 0.5}, "closes": {"SPY": 100.0, "QQQ": 100.0}},
+            {"market": "us", "hypothesis": "h", "params": {}, "asof": "2026-01-02",
+             "weights": {"QQQ": 0.5}, "closes": {"SPY": 100.0, "QQQ": 100.0}},
+            {"market": "us", "hypothesis": "h", "params": {}, "asof": "2026-01-03",
+             "weights": {"QQQ": 0.5}, "closes": {"SPY": 100.0, "QQQ": 100.0}}]
+    r = M.forward_performance(rows)[0]["paper_return"]
+    c = M.COSTS["us"]
+    expected = (1 - c.trade_cost(0.5)) * (1 - c.trade_cost(0.5) - c.trade_cost(0.5)) - 1   # entry, then exit+entry
+    assert r == pytest.approx(expected)
 
 
 def test_mostly_broken_data_is_invalid():
@@ -223,3 +252,23 @@ def test_readiness_never_passes_without_owner_and_evidence():
                       "snapshots": 300, "paper_return": 0.5} for m, h, p in M.FORWARD_CANDIDATES])
     assert len(r) == len(M.FORWARD_CANDIDATES)
     assert not any(x["ready"] for x in r) and all(x["checks"]["owner_approval"] is False for x in r)
+
+
+def test_forming_bar_dropped_without_provider_metadata():
+    from datetime import datetime as DT, timezone as TZ
+    # Riyadh 2026-12-09 13:00 (10:00 UTC): session still open -> today's bar must be dropped
+    noon = DT(2026, 12, 9, 10, 0, tzinfo=TZ.utc)
+    assert not H._session_final("2222.SR", "2026-12-09", noon)
+    assert H._session_final("2222.SR", "2026-12-08", noon)
+    # after 15:00 close + 30 min margin (12:30 UTC) it is final
+    assert H._session_final("2222.SR", "2026-12-09", DT(2026, 12, 9, 12, 31, tzinfo=TZ.utc))
+    assert not H._session_final("SPY", "2026-12-09", DT(2026, 12, 9, 20, 0, tzinfo=TZ.utc))   # 15:00 New York
+    assert not H._session_final("SPY", "2026-12-10", noon)                                   # future bar
+    # payload without any period metadata: the last bar (today, session open) is still dropped
+    t_today = int(DT(2026, 12, 9, 7, 0, tzinfo=TZ.utc).timestamp())
+    payload = json.dumps({"chart": {"result": [{"meta": {"gmtoffset": 10800},
+                                                "timestamp": [t_today - 86400, t_today],
+                                                "indicators": {"quote": [{"close": [30.0, 31.0]}],
+                                                               "adjclose": [{"adjclose": [30.0, 31.0]}]}}]}}).encode()
+    s = H.yahoo_daily("2222.SR", date(2026, 12, 1), fetch=lambda u: payload, now=noon)
+    assert s.dates == ["2026-12-08"]

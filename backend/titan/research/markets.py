@@ -511,7 +511,9 @@ def forward_performance(rows: list[dict]) -> list[dict]:
             syms = [s for s in a["weights"] if s in b["closes"] and s in a["closes"]]
             if not syms:
                 continue
-            tc = sum(cost.trade_cost(abs(a["weights"][s] - prev_w.get(s, 0.0))) for s in syms)
+            # every weight change is charged, including exits from symbols no longer in the decision
+            tc = sum(cost.trade_cost(abs(a["weights"].get(s, 0.0) - prev_w.get(s, 0.0)))
+                     for s in set(prev_w) | set(a["weights"]))
             r = sum(a["weights"][s] * (b["closes"][s] / a["closes"][s] - 1) for s in syms) - tc
             eq *= 1 + r
             bh *= 1 + sum(b["closes"][s] / a["closes"][s] - 1 for s in syms) / len(syms)
@@ -637,15 +639,30 @@ def run_all(loader=load_market, markets=("saudi", "us", "crypto")) -> dict:
             continue
         al = align(series)
         q = QUALITY[m]
-        issues, bad = validate(al["dates"], al["closes"], **q)
-        info["first_pass_issues"] = issues
-        # Do not select the backtest universe using full-sample/holdout quality.
-        # A future price shock must never retroactively remove a symbol from
-        # the development universe. Quarantine the entire dataset instead.
-        # A point-in-time quality/universe policy is required before re-enabling.
-        if bad:
-            info["quarantined"] = sorted(bad)
-            issues = list(issues) + ["full-sample quality failure; universe selection quarantined"]
+        # Point-in-time data cleaning (review on PR #35): the exclusion decision may only use data from
+        # BEFORE the holdout. A broken series found there is dropped once, recorded, and the whole
+        # cleaning pass is declared. Any problem found inside the holdout quarantines the market: the
+        # holdout must never decide which symbols are in the universe.
+        hold_lo = int(len(al["dates"]) * (1 - HOLDOUT_FRAC))
+        pre = {s: c[:hold_lo] for s, c in al["closes"].items()}
+        pre_issues, pre_bad = validate(al["dates"][:hold_lo], pre, **q)
+        all_issues, all_bad = validate(al["dates"], al["closes"], **q)
+        info["first_pass_issues"] = all_issues
+        info["cleaning_pass"] = {"uses_data_until": al["dates"][hold_lo - 1], "issues": pre_issues,
+                                 "excluded": sorted(pre_bad)}
+        issues = []
+        if pre_bad and len(pre_bad) < len(series) // 2:
+            info["excluded"] = sorted(pre_bad)
+            series = [s for s in series if s.symbol not in pre_bad]
+            al = align(series)
+        elif pre_bad:
+            issues.append(f"pre-holdout: too many broken series {sorted(pre_bad)}")
+        late = sorted(all_bad - pre_bad)
+        if late:
+            info["quarantined"] = late
+            issues.append(f"holdout-period quality failure in {late}; market quarantined (no holdout-based exclusion)")
+        gap_issues = [x for x in validate(al["dates"], {}, **q)[0]]
+        issues += gap_issues
         info.update(aligned_bars=len(al["dates"]), first=al["dates"][0], last=al["dates"][-1],
                     universe=sorted(al["closes"]), dataset_hash=dataset_hash(al["dates"], al["closes"]), issues=issues)
         if issues:

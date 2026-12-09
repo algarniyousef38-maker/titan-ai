@@ -51,7 +51,26 @@ class Series:
                 "notes": self.notes}
 
 
-def yahoo_daily(symbol: str, start: date, end: date | None = None, fetch=_get, tz_offset_h: int = 0) -> Series:
+def _session_final(symbol: str, day: str, now: datetime | None = None) -> bool:
+    """True when the daily bar for `day` can no longer change."""
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+
+    from titan.market import calendar as cal
+    key = "saudi_equities" if symbol.upper().endswith(".SR") else "us_equities"
+    now = now or datetime.now(timezone.utc)
+    d = date.fromisoformat(day)
+    today = now.astimezone(ZoneInfo(cal.SPECS[key].tz)).date()
+    if d < today:
+        return True
+    if d > today:
+        return False                      # a bar from the future: never trust it
+    ses = cal.session(key, d)
+    return ses is not None and now >= ses[1] + timedelta(minutes=30)
+
+
+def yahoo_daily(symbol: str, start: date, end: date | None = None, fetch=_get, tz_offset_h: int = 0,
+                now: datetime | None = None) -> Series:
     end = end or datetime.now(timezone.utc).date()
     p1 = int(datetime(start.year, start.month, start.day, tzinfo=timezone.utc).timestamp())
     p2 = int(datetime(end.year, end.month, end.day, 23, 59, tzinfo=timezone.utc).timestamp())
@@ -83,10 +102,10 @@ def yahoo_daily(symbol: str, start: date, end: date | None = None, fetch=_get, t
         if dates and dd == dates[-1]:       # duplicate day (provider artefact): keep the later row
             dates.pop(); close.pop(); raw.pop()
         dates.append(dd); close.append(float(a)); raw.append(float(c))
-    # drop today's bar unless the exchange has already closed (regularMarketTime past the session end)
-    period = (meta.get("currentTradingPeriod") or {}).get("regular") or {}
-    if dates and period.get("end") and time.time() < period["end"] and \
-            dates[-1] == datetime.fromtimestamp(period["end"] + gmt, timezone.utc).date().isoformat():
+    # Fail closed on the still-forming bar (review on PR #35): never trust provider metadata for this.
+    # A bar dated today (exchange time) is kept only once our own calendar says that day's session,
+    # incl. closing auction / trade-at-last, ended at least 30 minutes ago.
+    if dates and not _session_final(symbol, dates[-1], now):
         dates.pop(); close.pop(); raw.pop()
     if not dates:
         raise HistoryError(f"{symbol}: empty series")
