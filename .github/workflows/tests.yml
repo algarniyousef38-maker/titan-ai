@@ -52,7 +52,9 @@ jobs:
       - name: Known-vulnerability scan of installed dependencies
         run: python -m pip_audit --skip-editable --progress-spinner off
   ui:
-    runs-on: ubuntu-latest
+    # Pinned: playwright 1.49.1 `install --with-deps` asks apt for font packages
+    # that Ubuntu 26.04 (now rolling out as ubuntu-latest) no longer ships.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
       run:
