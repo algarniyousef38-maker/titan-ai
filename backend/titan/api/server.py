@@ -25,6 +25,7 @@ from titan.company.runtime import ACCOUNT, CompanyRuntime
 from titan.config import IBKR_OPTIONS_MAX_SAR, PLANNING_CAPITAL_SAR
 
 DASH = Path(__file__).resolve().parents[3] / "dashboard" / "index.html"
+CMDS = DASH.with_name("commands.html")
 
 
 class TokenBody(BaseModel):
@@ -84,6 +85,41 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
     @app.get("/", include_in_schema=False)
     def index():
         return FileResponse(DASH)
+
+    @app.get("/commands", include_in_schema=False)
+    def commands_page():
+        return FileResponse(CMDS)
+
+    cmd_cache: dict = {"at": 0.0, "data": None, "last_ok": None}
+
+    @app.get("/api/commands", dependencies=[Depends(auth)])
+    def commands(refresh: bool = False):
+        """GitHub command queue, read live from GitHub (cached 60s).
+        Needs a read-only token in Credential Manager (github_token) or
+        TITAN_GITHUB_TOKEN. Without one: configured=false, no made-up data."""
+        from titan.ops import commands as ops
+        if not refresh and cmd_cache["data"] is not None and time.time() - cmd_cache["at"] < 60:
+            return cmd_cache["data"]
+        token = os.environ.get("TITAN_GITHUB_TOKEN")
+        if not token and rt.secrets_has("github_token"):
+            try:
+                token = rt._secrets.get("github_token")
+            except Exception:  # noqa: BLE001
+                token = None
+        if not token:
+            data = {"configured": False, "repo": ops.REPO, "last_ok": cmd_cache["last_ok"],
+                    "reason": "github_token not set (scripts\\set-secret.ps1 github_token)"}
+        else:
+            try:
+                data = ops.snapshot(ops.GitHub(token=token))
+                cmd_cache["last_ok"] = data["checked_at"]
+                data["last_ok"] = data["checked_at"]
+                data["ok"] = True
+            except Exception as e:  # noqa: BLE001 - report, never leak the token
+                data = {"configured": True, "ok": False, "repo": ops.REPO, "last_ok": cmd_cache["last_ok"],
+                        "error": str(e).replace(token, "***")[:300]}
+        cmd_cache.update(at=time.time(), data=data)
+        return data
 
     @app.get("/api/health")
     def health():
