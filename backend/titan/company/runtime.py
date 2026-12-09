@@ -33,6 +33,8 @@ from titan.execution.gateway import ExecutionGateway
 from titan.llm.router import ModelRouter
 from titan.market.feeds import BinancePublic, EdgarFacts, FeedError, StooqDaily
 from titan.risk.engine import RiskEngine
+from titan.risk.kill_store import (KvKillSwitchStore, PostgresKillSwitchStore, UnavailableKillSwitchStore,
+                                   load_fail_closed)
 from titan.risk.state import AccountState, RiskState
 from titan.scheduling.sessions import SessionCalendar
 from titan.store.db import Store, iso
@@ -141,9 +143,12 @@ class CompanyRuntime:
         day_start = Decimal(str(day["eq"])) if day.get("date") == today else eq
         self.store.put(self.k("day_start"), {"date": today, "eq": float(day_start)})
         self.state.accounts[ACCOUNT] = AccountState(day_start, max(peak, eq), eq)
-        ks = self.store.get("kill_switch", {"on": False})
-        if ks.get("on"):
-            self.state.engage_kill_switch(ks.get("reason") or "persisted")
+        # Kill switch: read fail-closed (missing / unreadable / malformed -> engaged).
+        self.kill_store = self._kill_store()
+        ks = load_fail_closed(self.kill_store)
+        if ks.engaged:
+            self.state.engage_kill_switch(ks.reason or "persisted")
+            self.store.decision("kill_switch", "company", "engaged_at_startup", {"reason": ks.reason})
         self._restore_resting()
 
         # ---- owner token (dashboard login + kill-switch release)
@@ -200,7 +205,7 @@ class CompanyRuntime:
             return p.read_text(encoding="utf-8").strip()
         tok = pysecrets.token_urlsafe(24)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(tok)
+        p.write_text(tok, encoding="utf-8")
         return tok
 
     def rotate_owner_token(self) -> str:
@@ -247,11 +252,40 @@ class CompanyRuntime:
         return (v * USDT_SAR).quantize(Decimal("0.01"))
 
     # ============================================================ kill switch
+    def _kill_store(self):
+        """PostgreSQL `titan.kill_switch_state` when TITAN_DATABASE_URL is set, else the local kv."""
+        url = os.environ.get("TITAN_DATABASE_URL", "").strip()
+        if url:
+            try:
+                return PostgresKillSwitchStore.from_url(url)
+            except Exception as e:  # noqa: BLE001 - e.g. psycopg missing: the read below fails closed
+                self.store.error("kill_switch", f"postgres kill store unavailable: {type(e).__name__}")
+                return UnavailableKillSwitchStore(f"postgres: {type(e).__name__}")
+        kv = KvKillSwitchStore(self.store)
+        fresh = self.store.one("SELECT 1 FROM decisions WHERE kind='startup' LIMIT 1") is None
+        kv.initialize(fresh_install=fresh)
+        return kv
+
+    def _persist_kill(self, engaged: bool, reason: str | None, by: str) -> bool:
+        try:
+            self.kill_store.save(engaged, reason, by)
+            return True
+        except Exception as e:  # noqa: BLE001
+            self.store.error("kill_switch", f"could not persist kill switch ({type(e).__name__})")
+            return False
+
+    def _persisted_engaged(self) -> bool:
+        try:
+            st = self.kill_store.load()
+            return bool(st and st.engaged)
+        except Exception:  # noqa: BLE001
+            return False
+
     def _sync_kill(self) -> None:
         """Persist a kill switch the risk engine engaged on its own (drawdown), so a
         restart cannot come back with it off. Release stays owner-only."""
-        if self.state.kill_switch and not self.store.get("kill_switch", {"on": False}).get("on"):
-            self.store.put("kill_switch", {"on": True, "reason": self.state.kill_reason, "ts": iso()})
+        if self.state.kill_switch and not self._persisted_engaged():
+            self._persist_kill(True, self.state.kill_reason, "risk_engine")
             self.store.decision("kill_switch", "company", "engaged", {"reason": self.state.kill_reason,
                                                                       "by": "risk_engine"})
 
@@ -305,14 +339,18 @@ class CompanyRuntime:
 
     def engage_kill(self, reason: str) -> None:
         if not self.state.kill_switch:
-            self.state.engage_kill_switch(reason)
-            self.store.put("kill_switch", {"on": True, "reason": reason, "ts": iso()})
+            self.state.engage_kill_switch(reason)          # in memory first: engaging never fails
+            self._persist_kill(True, reason, "risk_engine")
             self.store.decision("kill_switch", "company", "engaged", {"reason": reason})
             self.store.notify("risk_breach", "Kill switch engaged / تم تفعيل إيقاف الطوارئ", reason, True)
 
     def release_kill(self, token: str) -> None:
+        if not self.verify_owner(token):
+            raise PermissionError("kill switch release requires owner authentication")
+        # Persist first: if the durable record cannot be cleared, trading stays stopped.
+        if not self._persist_kill(False, None, "owner"):
+            raise RuntimeError("kill switch state could not be saved; it stays engaged")
         self.state.release_kill_switch(token, self.verify_owner)
-        self.store.put("kill_switch", {"on": False, "reason": None, "ts": iso()})
         self.store.decision("kill_switch", "company", "released", {"by": "owner"})
 
     def flatten_all(self, reason: str) -> list[dict]:

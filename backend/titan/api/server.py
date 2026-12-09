@@ -24,12 +24,18 @@ from titan.company.departments import PERMISSIONS
 from titan.company.runtime import ACCOUNT, CompanyRuntime
 from titan.config import IBKR_OPTIONS_MAX_SAR, PLANNING_CAPITAL_SAR
 
+# Resolved from this file, never from the working directory (start.ps1, services and
+# tests may launch from anywhere on Windows).
 DASH = Path(__file__).resolve().parents[3] / "dashboard" / "index.html"
 CMDS = DASH.with_name("commands.html")
 STATIC = DASH.with_name("static")
-STATIC_TYPES = {".js": "text/javascript", ".glb": "model/gltf-binary", ".json": "application/json",
+STATIC_TYPES = {".js": "text/javascript; charset=utf-8", ".glb": "model/gltf-binary",
+                ".json": "application/json; charset=utf-8",
                 ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".png": "image/png",
                 ".jpg": "image/jpeg", ".webp": "image/webp"}
+# Explicit type + charset: on Windows, mimetypes reads the registry and can be wrong,
+# and without a charset Arabic text depends on the browser's guess.
+HTML_TYPE = "text/html; charset=utf-8"
 
 
 class TokenBody(BaseModel):
@@ -89,11 +95,11 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
 
     @app.get("/", include_in_schema=False)
     def index():
-        return FileResponse(DASH)
+        return FileResponse(DASH, media_type=HTML_TYPE)
 
     @app.get("/commands", include_in_schema=False)
     def commands_page():
-        return FileResponse(CMDS)
+        return FileResponse(CMDS, media_type=HTML_TYPE)
 
     @app.get("/static/{path:path}", include_in_schema=False)
     def static(path: str):
@@ -330,6 +336,8 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
             rt.release_kill(body.token)          # token re-entered: second factor of intent
         except PermissionError as e:
             raise HTTPException(403, str(e))
+        except RuntimeError as e:                # durable state not cleared: stays engaged
+            raise HTTPException(503, str(e))
         return {"kill_switch": False}
 
     @app.get("/api/runner", dependencies=[Depends(auth)])
