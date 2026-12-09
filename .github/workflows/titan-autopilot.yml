@@ -225,6 +225,7 @@ jobs:
         continue-on-error: true
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}   # optional repo variable
           GH_TOKEN: ""   # Gemini gets no GitHub credential
         run: |
           if [ -z "$GEMINI_API_KEY" ]; then
@@ -235,9 +236,17 @@ jobs:
           # Empty working dir: Gemini sees only stdin. Trusting an empty dir is
           # safe, and without trust the CLI drops `plan` (read-only) mode.
           mkdir -p "$RUNNER_TEMP/gemini-cwd" && cd "$RUNNER_TEMP/gemini-cwd"
-          timeout 600 gemini --skip-trust --approval-mode plan -o text \
-            -p "$(cat "$GITHUB_WORKSPACE/.github/gemini-review-prompt.md")" \
-            < "$RUNNER_TEMP/review.diff" > "$RUNNER_TEMP/review.md"
+          PROMPT="$(cat "$GITHUB_WORKSPACE/.github/gemini-review-prompt.md")"
+          # Overloaded models answer 503: try the configured/default model, then a lighter one.
+          for M in "${GEMINI_MODEL:-}" gemini-2.5-flash; do
+            echo "::group::gemini model=${M:-default}"
+            if timeout 300 gemini --skip-trust --approval-mode plan -o text ${M:+-m "$M"} -p "$PROMPT" \
+                 < "$RUNNER_TEMP/review.diff" > "$RUNNER_TEMP/review.md" && [ -s "$RUNNER_TEMP/review.md" ]; then
+              echo "::endgroup::"; exit 0
+            fi
+            echo "::endgroup::"
+          done
+          exit 1
       - if: always() && steps.diff.outputs.bytes != '0'
         env:
           N: ${{ steps.pr.outputs.number }}
