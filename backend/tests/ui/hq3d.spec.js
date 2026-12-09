@@ -117,6 +117,36 @@ const canvasVariety = page => page.evaluate(() => window.__hq3.pixelVariety());
   ok(await page.evaluate(() => window.__hq3.getView()) === 'unit:crypto', 'office button focuses the office');
   await shot(page, shots + '/hq3d_office_ar.png');
 
+  // agent file + read-only chat, from the real API
+  {
+    const code = await page.evaluate(() => Object.values(D.hq.units).flatMap(u => u.recent_agents).find(a => a.ts)?.code);
+    ok(!!code, 'an agent with recorded activity exists');
+    await page.evaluate(c => openAgent(c), code);
+    await page.waitForSelector('#agForm', { timeout: 60000 });
+    const api = await page.evaluate(async c => (await api('/api/agents/' + c)), code);
+    const txt = await page.textContent('#drawerIn');
+    ok(txt.includes(code) && txt.includes('المهام المسجلة') && api.tasks.length > 0 &&
+       api.tasks.slice(0, 3).every(r => !r.summary || txt.includes(r.summary.slice(0, 20))), 'agent file lists its recorded tasks from the API');
+    ok(txt.includes('للقراءة فقط'), 'agent chat is marked read-only');
+    const ask = async q => {
+      const n = await page.$$eval('#agChat .agmsg.ag', m => m.length);
+      await page.fill('#agIn', q);
+      await page.$eval('#agSend', b => b.click());
+      for (let k = 0; k < 600; k++) {     // up to 60 s under software WebGL
+        const m = await page.$$eval('#agChat .agmsg.ag', m => m.map(x => x.textContent));
+        if (m.length > n) return m[m.length - 1];
+        await page.waitForTimeout(100);
+      }
+      return '';
+    };
+    const reply = await ask('ما آخر مهمة أنجزتها؟');
+    ok(reply.includes(code) && reply.includes('آخر مهمة'), 'agent answers from its records' + (reply.includes(code) ? '' : ' :: ' + reply.slice(0, 200)));
+    const refusal = await ask('اشتر BTC الآن');
+    ok(refusal.includes('للقراءة فقط'), 'agent refuses to act (read-only)');
+    await shot(page, shots + '/hq3d_agent_chat_ar.png');
+    await page.keyboard.press('Escape');
+  }
+
   // review panel (when a review exists)
   if (expectReview) {
     await page.evaluate(() => document.querySelector('.hq3views button[data-v="hall"]').click()); await settle(page);

@@ -20,6 +20,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
+from titan.api import agents as agentdata
 from titan.company.departments import PERMISSIONS
 from titan.company.runtime import ACCOUNT, CompanyRuntime
 from titan.config import IBKR_OPTIONS_MAX_SAR, PLANNING_CAPITAL_SAR
@@ -34,6 +35,11 @@ STATIC_TYPES = {".js": "text/javascript", ".glb": "model/gltf-binary", ".json": 
 
 class TokenBody(BaseModel):
     token: str
+
+
+class ChatBody(BaseModel):
+    message: str
+    lang: str = "ar"
 
 
 class KillBody(BaseModel):
@@ -111,6 +117,22 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
         return hqdata.snapshot(rt)
 
     cmd_cache: dict = {"at": 0.0, "data": None, "last_ok": None}
+
+    @app.get("/api/agents/{code}", dependencies=[Depends(auth)])
+    def agent_profile(code: str):
+        p = agentdata.profile(rt, code)
+        if p is None:
+            raise HTTPException(404, "unknown agent")
+        return p
+
+    @app.post("/api/agents/{code}/chat", dependencies=[Depends(auth)])
+    def agent_chat(code: str, body: ChatBody):
+        if not body.message.strip():
+            raise HTTPException(400, "empty message")
+        r = agentdata.chat(rt, code, body.message, body.lang)
+        if r is None:
+            raise HTTPException(404, "unknown agent")
+        return r
 
     @app.get("/api/commands", dependencies=[Depends(auth)])
     def commands(refresh: bool = False):
