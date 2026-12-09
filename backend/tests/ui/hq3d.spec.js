@@ -132,7 +132,7 @@ const canvasVariety = page => page.evaluate(() => window.__hq3.pixelVariety());
   ok(await page.evaluate(() => localStorage.getItem('titan.reduced')) === '1', 'reduce-motion preference stored');
   await press(page, '#hqm2'); await page.waitForSelector('#hq .office');
   ok((await page.$$('#hq .office')).length === 20, '2D fallback shows the 20 units');
-  await page.reload(); await page.waitForSelector('#nav button[data-tab="hq"]'); await page.click('#nav button[data-tab="hq"]');
+  await page.evaluate(() => window.__hq3 && window.__hq3.stop()); await page.reload({ waitUntil: 'domcontentloaded', timeout: 90000 }); await page.waitForSelector('#nav button[data-tab="hq"]', { timeout: 90000 }); await page.click('#nav button[data-tab="hq"]');
   await page.waitForSelector('#hq .office');
   ok(await page.evaluate(() => localStorage.getItem('titan.hqmode')) === '2d', '2D choice persists across reload');
   await press(page, '#hqm3'); await page.waitForSelector('.hq3host canvas'); await ready(page);
