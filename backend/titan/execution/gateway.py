@@ -5,6 +5,7 @@ method that sends an order without risk evaluation, and no override flag.
 """
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable
@@ -28,8 +29,38 @@ class ExecutionGateway:
         self._brokers = brokers
         self._notify = notifier
         self._audit = audit
+        # One lock for evaluate -> place -> record, so two callers can never both pass
+        # the exposure check against the same state (defence in depth: the company
+        # runtime also serialises execution). Re-entrant for on_order_event.
+        self._lock = threading.RLock()
 
     def submit(self, order: OrderRequest, quote: Quote | None, now: datetime) -> SubmitResult:
+        with self._lock:
+            return self._submit(order, quote, now)
+
+    def cancel(self, order: OrderRequest, now: datetime) -> OrderEvent | None:
+        """Cancel a working order through its broker. Only a confirmed CANCELLED
+        event releases it from the engine; a refused cancel (e.g. already filled)
+        or a broker failure leaves it counted in exposure."""
+        with self._lock:
+            broker = self._brokers.get(order.account_id)
+            if broker is None:
+                self._audit("cancel_failed", {"client_order_id": order.client_order_id, "error": "NO_BROKER"})
+                return None
+            try:
+                ev = broker.cancel_order(order.client_order_id)
+            except Exception as e:  # noqa: BLE001 - outcome unknown: keep it working
+                self._audit("api_failure", {"client_order_id": order.client_order_id, "error": type(e).__name__,
+                                            "op": "cancel"})
+                return None
+            if ev.status != OrderStatus.CANCELLED:
+                self._audit("cancel_refused", {"client_order_id": order.client_order_id, "status": ev.status.value,
+                                               "message": ev.message})
+                return ev
+            self.on_order_event(order, ev, now)
+            return ev
+
+    def _submit(self, order: OrderRequest, quote: Quote | None, now: datetime) -> SubmitResult:
         decision = self._engine.evaluate(order, quote, now)
         sim = order.environment == Environment.PAPER
         broker = self._brokers.get(order.account_id)
@@ -60,6 +91,10 @@ class ExecutionGateway:
         """Record a broker event for an approved order: on submit, and later for
         fills or cancels of resting orders. Terminal events release the order
         from the engine's working set."""
+        with self._lock:
+            self._on_order_event(order, ev, now)
+
+    def _on_order_event(self, order: OrderRequest, ev: OrderEvent, now: datetime) -> None:
         if ev.status in (OrderStatus.FILLED, OrderStatus.CANCELLED, OrderStatus.REJECTED):
             self._engine.order_terminal(order.account_id, order.client_order_id)
         self._audit("order_event", {"client_order_id": ev.client_order_id, "status": ev.status.value,

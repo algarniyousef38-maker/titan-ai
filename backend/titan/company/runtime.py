@@ -43,6 +43,8 @@ ACCOUNT = "paper-crypto"
 PAPER_ALLOCATION_SAR = Decimal("2000")
 # USDT is treated as USD at the SAMA peg for PAPER valuation only (declared assumption).
 USDT_SAR = USD_SAR_PEG
+MARK_MAX_AGE_S = 300          # a quote older than this is not used to mark a position
+RESTING_TTL_S = 900           # unfilled paper limit entries are cancelled after this
 WATCHLIST = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT"]
 US_WATCH = ["AAPL", "MSFT", "NVDA", "SPY"]
 
@@ -142,6 +144,7 @@ class CompanyRuntime:
         ks = self.store.get("kill_switch", {"on": False})
         if ks.get("on"):
             self.state.engage_kill_switch(ks.get("reason") or "persisted")
+        self._restore_resting()
 
         # ---- owner token (dashboard login + kill-switch release)
         self.owner_token = self._load_owner_token()
@@ -244,6 +247,62 @@ class CompanyRuntime:
         return (v * USDT_SAR).quantize(Decimal("0.01"))
 
     # ============================================================ kill switch
+    def _sync_kill(self) -> None:
+        """Persist a kill switch the risk engine engaged on its own (drawdown), so a
+        restart cannot come back with it off. Release stays owner-only."""
+        if self.state.kill_switch and not self.store.get("kill_switch", {"on": False}).get("on"):
+            self.store.put("kill_switch", {"on": True, "reason": self.state.kill_reason, "ts": iso()})
+            self.store.decision("kill_switch", "company", "engaged", {"reason": self.state.kill_reason,
+                                                                      "by": "risk_engine"})
+
+    # ============================================================ resting paper orders
+    @staticmethod
+    def _order_to_dict(o: OrderRequest) -> dict:
+        return {"cid": o.client_order_id, "symbol": o.instrument.symbol, "side": o.side.value,
+                "intent": o.intent.value, "qty": str(o.quantity), "type": o.order_type.value,
+                "limit": None if o.limit_price is None else str(o.limit_price),
+                "stop": None if o.protective_stop is None else str(o.protective_stop),
+                "strategy_id": o.strategy_id, "strategy_version": o.strategy_version,
+                "created_at": iso(o.created_at) if o.created_at else None}
+
+    def _persist_resting(self) -> None:
+        resting = getattr(self.broker, "resting", None)
+        if resting is not None:
+            self.store.put(self.k("resting"), {cid: self._order_to_dict(o) for cid, o in resting.items()})
+
+    def _restore_resting(self) -> None:
+        """Bring unfilled paper limit orders back after a restart, counted again in
+        the engine's working exposure and duplicate-id set."""
+        resting = getattr(self.broker, "resting", None)
+        if resting is None:
+            return
+        st = self.state.accounts[ACCOUNT]
+        for cid, d in self.store.get(self.k("resting"), {}).items():
+            o = OrderRequest(cid, ACCOUNT, Environment.PAPER, Instrument(d["symbol"], Market.CRYPTO_SPOT, "USDT"),
+                             Side(d["side"]), Intent(d["intent"]), Decimal(d["qty"]), OrderType(d["type"]),
+                             limit_price=None if d["limit"] is None else Decimal(d["limit"]),
+                             protective_stop=None if d["stop"] is None else Decimal(d["stop"]),
+                             strategy_id=d.get("strategy_id"), strategy_version=d.get("strategy_version"),
+                             created_at=datetime.fromisoformat(d["created_at"]) if d.get("created_at") else None)
+            resting[cid] = o
+            st.working[cid] = o
+            self.state.seen_client_ids.add(cid)
+
+    def _expire_resting(self, now: datetime) -> list[dict]:
+        out = []
+        for cid, o in list(getattr(self.broker, "resting", {}).items()):
+            age = (now - o.created_at).total_seconds() if o.created_at else RESTING_TTL_S + 1
+            if age <= RESTING_TTL_S:
+                continue
+            ev = self.gateway.cancel(o, now)
+            status = ev.status.value if ev else "unknown"
+            self._record_order(o, status, True, [f"resting order expired after {int(age)}s"], o.limit_price,
+                               o.strategy_id or "expiry")
+            out.append({"cid": cid, "symbol": o.instrument.symbol, "status": status})
+        if out:
+            self._persist_resting()
+        return out
+
     def engage_kill(self, reason: str) -> None:
         if not self.state.kill_switch:
             self.state.engage_kill_switch(reason)
@@ -263,11 +322,14 @@ class CompanyRuntime:
     # ============================================================ accounting
     def mark_to_market(self) -> dict:
         with self._lock:
+            now = datetime.now(timezone.utc)
+            marks_fresh = True
             for inst, p in list(self.broker.positions.items()):
                 q = self.quotes.get(inst.symbol)
-                if q:
+                if q and (now - q.ts).total_seconds() <= MARK_MAX_AGE_S and not q.is_delayed and q.bid > 0:
                     self.broker.positions[inst] = Position(inst, p.quantity, p.avg_price, q.bid)
-            now = datetime.now(timezone.utc)
+                else:
+                    marks_fresh = False   # keep the old mark, but do not call equity current
             eq = self._equity_sar()
             st = self.state.accounts[ACCOUNT]
             today = now.date().isoformat()
@@ -278,7 +340,8 @@ class CompanyRuntime:
             st.current_equity_sar = eq
             st.peak_equity_sar = max(st.peak_equity_sar, eq)
             self.store.put(self.k("peak_equity_sar"), float(st.peak_equity_sar))
-            st.equity_as_of = now
+            if marks_fresh:
+                st.equity_as_of = now   # else stays at the last fully-marked time -> EQUITY_STALE blocks entries
             snap = self.broker.account_snapshot(ACCOUNT)
             # Our ledger is the source of truth for the paper allocation. It is only
             # "reconciled" when the venue is healthy and no order outcome is unknown.
@@ -307,7 +370,7 @@ class CompanyRuntime:
         st = self.state.accounts[ACCOUNT]
         breaches = self.risk.monitor(datetime.now(timezone.utc))
         if breaches:
-            self.store.put("kill_switch", {"on": True, "reason": self.state.kill_reason, "ts": iso()})
+            self._sync_kill()
         gross = sum((abs(p.quantity) * p.mark_price for p in self.broker.positions.values()), Decimal("0")) * USDT_SAR
         a = self.config.accounts[0]
         return {"equity_sar": float(st.current_equity_sar), "peak_sar": float(st.peak_equity_sar),
@@ -339,7 +402,10 @@ class CompanyRuntime:
         pend[order.client_order_id] = iso()
         self.store.put(self.k("pending"), pend)
         res = self.gateway.submit(order, quote, datetime.now(timezone.utc))
+        self._sync_kill()
         ev = res.event
+        if ev is not None:
+            self._persist_resting()
         if not res.decision.approved:
             status = "rejected"
         elif ev is None:
@@ -518,6 +584,10 @@ class CompanyRuntime:
         if hasattr(self.broker, "check_resting"):
             for order, ev in self.broker.check_resting():
                 self.gateway.on_order_event(order, ev, datetime.now(timezone.utc))
+                self._record_order(order, ev.status.value, True, [ev.message or "resting order update"],
+                                   ev.avg_fill_price or order.limit_price, order.strategy_id or "resting")
+            log["resting_expired"] = self._expire_resting(datetime.now(timezone.utc))
+            self._persist_resting()
         # 2) data engineering: bars (cached for a fraction of a bar)
         W.cache_ttl_s = 60
         for f in [W.submit("data.quality", symbol=s) for s in WATCHLIST]:
