@@ -235,6 +235,7 @@ class GitHub:
                                      headers={"Authorization": f"Bearer {self.token}",
                                               "Accept": "application/vnd.github+json",
                                               "X-GitHub-Api-Version": "2022-11-28",
+                                              "Content-Type": "application/json",
                                               "User-Agent": "titan-ops"})
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
