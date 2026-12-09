@@ -25,10 +25,13 @@ are verified on the owner's machine.
 ```powershell
 cd backend
 py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
-pytest -q
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pytest -q
 ```
+
+GitHub Actions runs the Python suite on hosted Windows and Linux runners.
+These checks use test fixtures and the in-memory paper broker, with no broker
+credentials configured. A hosted Windows result does not verify the owner's PC.
 
 ## Hard caps (code + database)
 
