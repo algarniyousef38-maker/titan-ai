@@ -20,6 +20,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
+from titan.adapters import registry as brokers
 from titan.company.departments import PERMISSIONS
 from titan.company.runtime import ACCOUNT, CompanyRuntime
 from titan.config import IBKR_OPTIONS_MAX_SAR, PLANNING_CAPITAL_SAR
@@ -41,7 +42,7 @@ class KillBody(BaseModel):
     flatten: bool = False
 
 
-def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -> FastAPI:
+def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, cloud: bool = False) -> FastAPI:
     stop = threading.Event()
 
     @asynccontextmanager
@@ -72,6 +73,8 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["Referrer-Policy"] = "no-referrer"
+        if cloud:                                            # public HTTPS host: pin TLS in the browser
+            resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         resp.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data: blob:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -143,7 +146,8 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
 
     @app.get("/api/health")
     def health():
-        return {"ok": True, "running": rt.running, "cycle": rt.cycle_no}
+        return {"ok": True, "running": rt.running, "cycle": rt.cycle_no, "mode": "PAPER",
+                "deployment": "cloud" if cloud else "local"}
 
     @app.get("/api/overview", dependencies=[Depends(auth)])
     def overview():
@@ -235,14 +239,8 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
                        "forecasts": rt.forecasts, "bars_quality": {k: {"ok": v[0], "issue": v[1]} for k, v in rt.bars_ok.items()}},
             "us": {"source": type(rt.stooq).__name__ + " (delayed EOD)", "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat()}
                                                             for s, b in rt.us_bars.items()}, "last_error": rt.stooq.last_error},
-            "brokers": {
-                "paper": f"connected ({rt.execution_venue})",
-                "binance": "market data: public API (no key). Execution: " + (
-                    "Spot TESTNET connected (test funds)" if rt.execution_venue == "Binance Spot testnet"
-                    else "not connected (needs testnet keys: scripts/set-secret.ps1)"),
-                "ibkr": "not connected (needs IB Gateway + paper account login on this PC)",
-                "saudi": "not connected (no verified authorized execution API)",
-            },
+            "brokers": {b["key"]: b["detail_en"] for b in brokers.directory(rt)},
+            "broker_directory": brokers.directory(rt),
         }
 
     @app.get("/api/positions", dependencies=[Depends(auth)])

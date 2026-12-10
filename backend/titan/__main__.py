@@ -1,30 +1,69 @@
-"""Start TITAN CAPITAL AI:  python -m titan  [--port 8766] [--every 60]"""
+"""Start TITAN CAPITAL AI:  python -m titan  [--port 8766] [--every 60]
+
+Cloud:  python -m titan --cloud   (binds 0.0.0.0:$PORT; see docs/CLOUD.md)
+In cloud mode the owner token and every key come from TITAN_SECRET_* env vars,
+TITAN_ALLOWED_HOSTS must name the public hostname, and the token is never printed.
+Trading stays PAPER: nothing here can enable live trading.
+"""
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+
+MIN_TOKEN_LEN = 32
+
+
+def cloud_preflight(env) -> str | None:
+    """Reasons cloud mode must not start, or None. Kept pure for tests."""
+    hosts = [h.strip() for h in env.get("TITAN_ALLOWED_HOSTS", "").split(",") if h.strip()]
+    if not hosts:
+        return "TITAN_ALLOWED_HOSTS must list the public hostname (e.g. titan-xyz.onrender.com)"
+    if any(h in ("*", "0.0.0.0") for h in hosts):
+        return "wildcard hosts are not allowed"
+    tok = env.get("TITAN_SECRET_OWNER_TOKEN", "")
+    if len(tok) < MIN_TOKEN_LEN:
+        return f"TITAN_SECRET_OWNER_TOKEN must be set (>= {MIN_TOKEN_LEN} random characters)"
+    if env.get("TITAN_LIVE_TRADING") not in (None, "", "0", "false", "False"):
+        return "live trading cannot be enabled by configuration (paper only until the owner approves on his PC)"
+    return None
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="titan")
-    ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=8766)
+    ap.add_argument("--host", default=None)
+    ap.add_argument("--port", type=int, default=None)
+    ap.add_argument("--cloud", action="store_true", default=os.environ.get("TITAN_CLOUD") == "1",
+                    help="cloud deployment: bind 0.0.0.0:$PORT, secrets from TITAN_SECRET_* env vars")
     ap.add_argument("--every", type=int, default=60, help="seconds between company cycles")
     ap.add_argument("--data", default="data")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--rotate-token", action="store_true",
                     help="issue a new owner token, print it once, and exit (restart TITAN afterwards)")
     a = ap.parse_args(argv)
-    if a.host not in ("127.0.0.1", "localhost", "::1"):
-        print("Refusing to bind outside loopback. Use Tailscale serve for phone access.", file=sys.stderr)
-        return 2
+    if a.cloud:
+        problem = cloud_preflight(os.environ)
+        if problem:
+            print(f"Cloud mode refused: {problem}", file=sys.stderr)
+            return 2
+        if a.rotate_token:
+            print("Rotate TITAN_SECRET_OWNER_TOKEN in the hosting provider's secret settings.", file=sys.stderr)
+            return 2
+        a.host = a.host or "0.0.0.0"   # noqa: S104 - container; Host/Origin allow-list + owner token guard it
+        a.port = a.port or int(os.environ.get("PORT", "8766"))
+    else:
+        a.host = a.host or "127.0.0.1"
+        a.port = a.port or 8766
+        if a.host not in ("127.0.0.1", "localhost", "::1"):
+            print("Refusing to bind outside loopback. Use --cloud (docs/CLOUD.md) or Tailscale serve.", file=sys.stderr)
+            return 2
     import uvicorn
 
     from titan.api.server import create_app
     from titan.company.runtime import CompanyRuntime
     try:
-        from titan.security.secrets import SecretStore
-        secrets = SecretStore()
+        from titan.security.secrets import EnvBackend, SecretStore
+        secrets = SecretStore(EnvBackend()) if a.cloud else SecretStore()
     except Exception:  # noqa: BLE001
         secrets = None
     rt = CompanyRuntime(a.data, bind_host=a.host, secret_store=secrets, max_workers=a.workers)
@@ -34,11 +73,16 @@ def main(argv=None):
         return 0
     print("=" * 60)
     print(" TITAN CAPITAL AI  -  PAPER MODE (live trading disabled)")
-    print(f" Command center: http://{a.host}:{a.port}/")
-    print(f" Owner token:    {rt.owner_token}")
+    if a.cloud:
+        print(f" Cloud mode: listening on {a.host}:{a.port}; hosts: {os.environ['TITAN_ALLOWED_HOSTS']}")
+        print(" Owner token:    (from TITAN_SECRET_OWNER_TOKEN; not printed)")
+    else:
+        print(f" Command center: http://{a.host}:{a.port}/")
+        print(f" Owner token:    {rt.owner_token}")
     print(f" Agents registered: {rt.workforce.stats()['registered']:,}")
     print("=" * 60, flush=True)
-    uvicorn.run(create_app(rt, every_s=a.every), host=a.host, port=a.port, log_level="warning")
+    uvicorn.run(create_app(rt, every_s=a.every, cloud=a.cloud), host=a.host, port=a.port, log_level="warning",
+                proxy_headers=a.cloud, forwarded_allow_ips="*" if a.cloud else None)
     return 0
 
 

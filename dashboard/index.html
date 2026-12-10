@@ -140,7 +140,7 @@ const T={
  manager:"المدير",mission:"المهمة",roles:"الأدوار",auth:"الصلاحيات",kpis:"مؤشرات الأداء",agents:"الوكلاء",recent:"آخر المهام",
  symbol:"الرمز",qty:"الكمية",avg:"متوسط الدخول",mark:"السعر الحالي",upnl:"ربح غير محقق",stop:"وقف",take:"هدف",
  orders:"سجل الأوامر",none:"لا يوجد",status:"الحالة",time:"الوقت",side:"الجهة",price:"السعر",reasons:"أسباب الرفض",
- brokers:"حالة الاتصال بالوسطاء",quotes:"الأسعار الحية",forecast:"التنبؤ",version:"الإصدار",params:"المعاملات",metrics:"النتائج",
+ brokers:"حالة الاتصال بالوسطاء",bk_connected:"متصل",bk_testnet:"شبكة اختبار",bk_paper_only:"تداول ورقي فقط",bk_data_only:"بيانات فقط",bk_not_configured:"غير مهيأ",bk_unavailable:"غير متاح",quotes:"الأسعار الحية",forecast:"التنبؤ",version:"الإصدار",params:"المعاملات",metrics:"النتائج",
  simulated:"محاكاة",paper_note:"وضع تداول ورقي: كل الأوامر محاكاة ولا يوجد أي اتصال تنفيذ حقيقي. التداول الحقيقي يحتاج موافقتك الصريحة.",
  confirm_kill:"تفعيل إيقاف الطوارئ؟ سيمنع أي صفقة جديدة.",flatten:"وأغلق كل المراكز الورقية أيضًا؟",
  release_prompt:"لتحرير الإيقاف أعد إدخال رمز المالك:",cycle:"دورة",lastcycle:"آخر دورة",tokens:"التوكن",
@@ -176,7 +176,7 @@ const T={
  manager:"Manager",mission:"Mission",roles:"Roles",auth:"Authorities",kpis:"KPIs",agents:"Agents",recent:"Recent tasks",
  symbol:"Symbol",qty:"Qty",avg:"Avg entry",mark:"Mark",upnl:"Unrealized",stop:"Stop",take:"Target",
  orders:"Order log",none:"None",status:"Status",time:"Time",side:"Side",price:"Price",reasons:"Reject reasons",
- brokers:"Broker connections",quotes:"Live quotes",forecast:"Forecast",version:"Version",params:"Params",metrics:"Results",
+ brokers:"Broker connections",bk_connected:"connected",bk_testnet:"testnet",bk_paper_only:"paper only",bk_data_only:"data only",bk_not_configured:"not configured",bk_unavailable:"unavailable",quotes:"Live quotes",forecast:"Forecast",version:"Version",params:"Params",metrics:"Results",
  simulated:"simulated",paper_note:"Paper mode: every order is simulated and there is no live execution connection. Live trading needs your explicit approval.",
  confirm_kill:"Engage emergency stop? No new trades will open.",flatten:"Also close all paper positions?",
  release_prompt:"Re-enter the owner token to release the stop:",cycle:"Cycle",lastcycle:"Last cycle",tokens:"Tokens",
@@ -311,7 +311,7 @@ function render(){header();const a=$("#app");if(!D.ov){return}
    <div class="sub" style="margin-top:6px;min-height:36px">${esc((d.last_summary||"").slice(0,110))}</div></div>`).join("")+`</div>`;
  }
  if(TAB==="markets"){const m=D.mk;if(m){
-  h+=`<div class="card"><h3>${t("brokers")}</h3><table>${Object.entries(m.brokers).map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td>${esc(v)}</td></tr>`).join("")}</table></div>
+  h+=`<div class="card"><h3>${t("brokers")}</h3>${brokerTable(m.broker_directory,m.brokers)}</div>
   <div class="card" style="margin-top:12px"><h3>${t("quotes")} — ${esc(m.crypto.source||"")}</h3>${m.crypto.last_error?`<p class="neg">${esc(m.crypto.last_error)}</p>`:""}
   <table><tr><th>${t("symbol")}</th><th>bid</th><th>ask</th><th>spread bps</th><th>${t("forecast")} (24 bars)</th><th>data</th><th>${t("time")}</th></tr>
   ${Object.entries(m.crypto.quotes).map(([s,q])=>{const f=m.crypto.forecasts[s]||{},bq=m.crypto.bars_quality[s]||{};
@@ -450,7 +450,13 @@ function hq3View(){const H=D.hq;if(!H)return `<p class="sub">…</p>`;
   ${mk}<div style="margin-top:4px">${t("hq3_people").replace("{m}",H.recent_window_min)} (${nPeople})</div>
   <div>${t("hq3_last_review")}: ${H.review?`${esc(H.review.subject)} · ${H.review.approved?t("hq3_approved"):t("hq3_rejected")} · ${ftime(H.review.ts)}`:t("hq3_no_review")}</div></div></div>
  ${units.length?`<div class="hq3list" role="list" aria-label="${t("hq3_offices")}">${units.map(u=>`<button class="btn" role="listitem" data-u="${esc(u.key)}"><span class="dot ${u.state==="running"?"live":u.state==="idle"?"ok":esc(u.state)}"></span>#${u.num} ${esc(L==="ar"?u.ar:u.en)} · ${(u.recent_agents||[]).length}</button>`).join("")}</div>`:""}
+ ${H.brokers?`<div class="card" style="margin-top:10px" id="hq3brokers"><h3>${t("brokers")}</h3>${brokerTable(H.brokers)}</div>`:""}
  <p class="hq3hint">${t("hq3_keys")}</p><p class="sub">${t("hq3_note")} · ${t("hq3_updated")}: ${ftime(H.generated_at)} · ${t("hq3_source")}: /api/hq</p>`}
+function brokerTable(dir,fallback){
+ if(!dir)return `<table>${Object.entries(fallback||{}).map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td>${esc(v)}</td></tr>`).join("")}</table>`;
+ const col={connected:"#2fbf71",testnet:"#2fbf71",paper_only:"#3a8ee6",data_only:"#e7b43a",not_configured:"#8a6bd6",unavailable:"#6b7690"};
+ return `<table class="brokers">${dir.map(b=>`<tr data-broker="${esc(b.key)}"><td><span class="dot" style="background:${col[b.status]||"#6b7690"}"></span><b>${esc(L==="ar"?b.ar:b.en)}</b></td>
+  <td>${esc(t("bk_"+b.status))}</td><td class="sub">${esc(b.markets.join(", "))}</td><td>${esc(L==="ar"?b.detail_ar:b.detail_en)}</td></tr>`).join("")}</table>`}
 function hq3LoadText(){const a=HQ3.assets;if(HQ3.failed)return `<span class="warn">${t("hq3_err")}</span>`;if(!a||!a.total)return "";
  return a.status==="error"?`<span class="warn">${t("hq3_err")}</span>`:a.status==="ready"?`${t("hq3_ready")} ✓`:`${t("hq3_loading")} ${a.loaded}/${a.total}`}
 async function wireHQ3(){const slot=$("#hq3slot");if(!slot)return;

@@ -1,0 +1,17 @@
+# Render Blueprint (free web service). Creating it needs the owner's Render account;
+# nothing is deployed by this file alone. See docs/CLOUD.md.
+services:
+  - type: web
+    name: titan-capital-ai
+    runtime: docker
+    plan: free            # free tier: sleeps when idle, disk is not persistent (paper ledger resets)
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: false     # deploy only from a reviewed commit
+    envVars:
+      - key: TITAN_CLOUD
+        value: "1"
+      - key: TITAN_ALLOWED_HOSTS
+        sync: false       # e.g. titan-capital-ai.onrender.com
+      - key: TITAN_SECRET_OWNER_TOKEN
+        sync: false       # >= 32 random chars; entered in Render's dashboard, never committed

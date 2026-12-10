@@ -41,6 +41,7 @@ ACCOUNT = "paper-crypto"
 # Paper allocation inside the approved 5,000 SAR planning cap. The real split
 # across markets is still the owner's decision (ADR-001).
 PAPER_ALLOCATION_SAR = Decimal("2000")
+ABYAN_ACCOUNT = "abyan-paper"
 # USDT is treated as USD at the SAMA peg for PAPER valuation only (declared assumption).
 USDT_SAR = USD_SAR_PEG
 MARK_MAX_AGE_S = 300          # a quote older than this is not used to mark a position
@@ -133,7 +134,17 @@ class CompanyRuntime:
                 inst = Instrument(p["symbol"], Market.CRYPTO_SPOT, "USDT")
                 self.broker.positions[inst] = Position(inst, Decimal(p["qty"]), Decimal(p["avg"]), Decimal(p["mark"]))
         self.notifier = StoreNotifier(self.store, self._telegram_sender())
-        self.gateway = ExecutionGateway(self.risk, {ACCOUNT: self.broker}, self.notifier, self._audit)
+        # Abyan (US equities/options) is registered behind the same gateway, paper only. It has no
+        # risk-config account yet, so the engine rejects its orders (UNKNOWN_ACCOUNT) until the
+        # owner assigns an allocation inside the 5,000 SAR cap. No US real-time quote feed is wired.
+        from titan.adapters.abyan import AbyanBroker
+        from titan.adapters.base import AdapterNotConfigured
+
+        def _no_us_quote(_order):
+            raise AdapterNotConfigured("no US real-time quote feed configured for Abyan paper fills")
+        self.abyan = AbyanBroker(ABYAN_ACCOUNT, Decimal("0"), _no_us_quote, clock)
+        self.gateway = ExecutionGateway(self.risk, {ACCOUNT: self.broker, ABYAN_ACCOUNT: self.abyan},
+                                        self.notifier, self._audit)
         eq = self._equity_sar()
         peak = Decimal(str(self.store.get(self.k("peak_equity_sar"), float(eq))))
         day = self.store.get(self.k("day_start"), {})

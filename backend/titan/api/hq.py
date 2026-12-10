@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 
+from titan.adapters.registry import directory as broker_directory
 from titan.market import calendar as cal
 
 # Presentation grouping only: floor -> department keys (each of the 20 appears exactly once).
@@ -153,6 +154,6 @@ def snapshot(rt) -> dict:
                     "market": UNIT_MARKET.get(k), "recent_agents": recent.get(k, [])}
     return {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "mode": "PAPER", "kill_switch": rt.state.kill_switch, "floors": floors, "units": units,
-            "markets": markets(rt), "review": last_review(rt), "recent_window_min": RECENT_MIN,
+            "markets": markets(rt), "brokers": broker_directory(rt), "review": last_review(rt), "recent_window_min": RECENT_MIN,
             "sources": {"units": "titan.company.departments + task_log", "markets": "titan.market.calendar + feeds",
-                        "review": "decisions(kind=review_board)"}}
+                        "review": "decisions(kind=review_board)", "brokers": "titan.adapters.registry"}}
