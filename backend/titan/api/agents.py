@@ -35,8 +35,10 @@ ACTION_RE = re.compile(r"\b(buy|sell|order|trade|live|withdraw|transfer|leverage
 
 
 def ensure_schema(store) -> None:
-    for stmt in filter(None, (s.strip() for s in CHAT_SCHEMA.split(";"))):
-        store.exec(stmt)
+    """Additive table for the chat log; portable across the SQLite and PostgreSQL stores."""
+    if not getattr(store, "_agent_chat_ready", False):
+        store.executescript(CHAT_SCHEMA)
+        store._agent_chat_ready = True
 
 
 def _role(rt, dept: str, role: str) -> tuple[dict, dict]:

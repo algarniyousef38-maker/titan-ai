@@ -16,12 +16,14 @@ from titan.store.pg import ROWID_TABLES, PgStore
 
 TABLES = ("agents", "task_log", "decisions", "orders", "equity_curve", "notifications", "errors", "strategies",
           "token_usage", "kv", "paper_book", "lab_dataset", "lab_experiment", "lab_holdout_access", "lab_batch",
-          "lab_batch_done")
+          "lab_batch_done", "agent_chat")
 
 
 def migrate(sqlite_path: str, pg: PgStore) -> dict[str, int]:
+    from titan.api.agents import ensure_schema as ensure_chat
     from titan.research.lab import ensure_schema
     ensure_schema(pg)
+    ensure_chat(pg)
     if (pg.one("SELECT COUNT(*) FROM orders") or 0) or (pg.one("SELECT COUNT(*) FROM decisions") or 0):
         raise SystemExit("target already has orders/decisions; refusing to merge ledgers")
     src = sqlite3.connect(f"file:{sqlite_path}?mode=ro", uri=True)   # read-only: source cannot change
