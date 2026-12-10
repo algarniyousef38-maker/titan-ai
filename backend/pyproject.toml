@@ -6,6 +6,7 @@ requires-python = ">=3.11"
 dependencies = [
   "tzdata>=2024.1",       # IANA timezones on Windows (zoneinfo has no system db there)
   "keyring>=25",          # Windows Credential Manager backend
+  "yfinance>=0.2.54",     # free delayed market data (US, Tadawul .SR, crypto); fallback when no paid key
 ]
 
 [project.optional-dependencies]

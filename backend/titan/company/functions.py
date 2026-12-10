@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from titan import config as caps
 from titan.company.review import review_lens
 from titan.company.workforce import TaskResult
+from titan.market.feeds import FeedError
 from titan.research import quant as Q
 
 
@@ -68,7 +69,47 @@ def build_handlers(rt) -> dict:
         rt.bars[symbol] = bars
         return bars
 
+    def daily_bars(symbol: str):
+        """Daily bars of an equity/index/crypto pair from the free feed (cached per symbol)."""
+        if rt.free is None:
+            raise FeedError("free market data provider unavailable (pip install yfinance)")
+        b = rt.free.bars(symbol)
+        rt.eq_bars[symbol] = b
+        return b
+
+    def is_binance(symbol: str) -> bool:
+        return symbol.isalnum() and symbol.upper().endswith(("USDT", "USDC", "BUSD"))
+
+    def equity_quality(symbol: str):
+        bars = daily_bars(symbol)
+        issues = []
+        if len(bars) < 200:
+            issues.append(f"only {len(bars)} bars")
+        age_d = (datetime.now(timezone.utc) - bars[-1].ts).total_seconds() / 86400 if bars else 1e9
+        if age_d > 5:                                   # weekends + a holiday are normal for daily bars
+            issues.append(f"last bar {age_d:.1f} days old")
+        bad = sum(1 for b in bars if not (b.low <= b.open <= b.high and b.low <= b.close <= b.high))
+        if bad:
+            issues.append(f"{bad} malformed bars")
+        dup = len(bars) - len({b.ts.date() for b in bars})
+        if dup:
+            issues.append(f"{dup} duplicate days")
+        zero_vol = sum(1 for b in bars[-60:] if b.volume == 0)
+        if zero_vol > 5 and not symbol.endswith("-USD"):
+            issues.append(f"{zero_vol} zero-volume days in last 60")
+        jumps = sum(1 for a, b in zip(bars, bars[1:]) if abs(float(b.close / a.close) - 1) > 0.25)
+        if jumps:
+            issues.append(f"{jumps} daily moves >25% (check splits)")
+        rt.bars_ok[symbol] = (not issues, "; ".join(issues))
+        return ok("data.quality", {"symbol": symbol, "bars": len(bars), "source": bars[-1].source,
+                                   "last_bar": bars[-1].ts.date().isoformat(), "age_days": round(age_d, 2),
+                                   "issues": issues},
+                  f"{symbol}: {len(bars)} daily bars ({bars[-1].source}), "
+                  + ("clean" if not issues else ", ".join(issues)))
+
     def data_quality(symbol: str):
+        if not is_binance(symbol):
+            return equity_quality(symbol)
         bars = klines(symbol)
         issues = []
         if len(bars) < 200:
@@ -99,10 +140,47 @@ def build_handlers(rt) -> dict:
         return ok("ta.signal", s, f"{symbol}: {s['action']} ({s.get('reason','')})")
 
     def quant_stats(symbols: list[str]):
-        out = {s: Q.stats(_f(rt.bars[s])[3]) for s in symbols if s in rt.bars}
-        if len(symbols) >= 2 and symbols[0] in rt.bars and symbols[1] in rt.bars:
-            out["corr_" + symbols[0] + "_" + symbols[1]] = Q.correlation(_f(rt.bars[symbols[0]])[3], _f(rt.bars[symbols[1]])[3])
-        return ok("quant.stats", out, f"stats for {len(out)} series")
+        series, per_year, errs, dated = {}, {}, {}, {}
+        for s in symbols:
+            if s in rt.bars:                                   # intraday crypto bars already loaded
+                series[s], per_year[s] = _f(rt.bars[s])[3], rt.bars_per_year
+            elif not is_binance(s) and rt.free is not None:
+                try:
+                    b = daily_bars(s)
+                    series[s] = _f(b)[3]
+                    dated[s] = {x.ts.date(): float(x.close) for x in b}
+                    per_year[s] = 365 if s.endswith("-USD") else 252
+                except Exception as e:  # noqa: BLE001
+                    errs[s] = f"{type(e).__name__}: {e}"[:160]
+        if not series:
+            return blocked("quant.stats", "no price series loaded" + (f": {errs}" if errs else ""))
+        out = {}
+        for s, c in series.items():
+            st = Q.stats(c)
+            st["ann_vol"] = st["stdev"] * per_year[s] ** 0.5
+            win = min(len(c) - 1, per_year[s])
+            st["ret_1y"] = c[-1] / c[-1 - win] - 1 if win > 0 else None
+            peak, mdd = c[0], 0.0
+            for x in c:
+                peak = max(peak, x)
+                mdd = max(mdd, 1 - x / peak)
+            st["max_drawdown"] = mdd
+            st["sharpe_0rf"] = (st["mean_logret"] * per_year[s]) / st["ann_vol"] if st["ann_vol"] else None
+            out[s] = st
+        keys = list(series)
+        corr = {}
+        for i, a in enumerate(keys):
+            for b in keys[i + 1:]:
+                if a in dated and b in dated:                  # daily: align on common dates
+                    days = sorted(set(dated[a]) & set(dated[b]))
+                    corr[f"{a}~{b}"] = Q.correlation([dated[a][d] for d in days], [dated[b][d] for d in days])
+                elif a not in dated and b not in dated:        # same intraday interval
+                    corr[f"{a}~{b}"] = Q.correlation(series[a], series[b])
+        out["correlation"] = corr
+        if errs:
+            out["errors"] = errs
+        return ok("quant.stats", out, f"stats for {len(series)} series: " + ", ".join(
+            f"{s} vol {out[s]['ann_vol']:.1%}" for s in keys))
 
     def ai_forecast(symbol: str):
         fc = Q.forecast(_f(rt.bars[symbol])[3], horizon=24)
@@ -129,26 +207,68 @@ def build_handlers(rt) -> dict:
                 rows.append({"symbol": s, "mid": float(q.mid), "chg_24h": float(q.mid) / float(b[-96].close) - 1})
         return ok("crypto.monitor", rows, ", ".join(f"{r['symbol']} {r['chg_24h']:+.2%}" for r in rows))
 
+    def desk_row(s: str, b) -> dict:
+        """Price, change, volume and indicators for one symbol from its daily bars
+        (live last price from the free feed when available)."""
+        o, h, l, c = _f(b)
+        ind = Q.indicators(o, h, l, c)
+        snap = None
+        if rt.free is not None and b[-1].source == getattr(rt.free, "name", None):
+            try:
+                snap = rt.free.snapshot(s)
+            except Exception:  # noqa: BLE001 - bars still give a close
+                snap = None
+        price = snap["price"] if snap else c[-1]
+        prev = snap["prev_close"] if snap and snap.get("prev_close") else c[-2]
+        vol20 = Q.stats(c[-21:])["stdev"] * 252 ** 0.5 if len(c) > 21 else None
+        trend = ("up" if ind["sma20"] and ind["sma50"] and price > ind["sma20"] > ind["sma50"] else
+                 "down" if ind["sma20"] and ind["sma50"] and price < ind["sma20"] < ind["sma50"] else "mixed")
+        return {"symbol": s, "price": price, "prev_close": prev, "chg_1d": price / prev - 1 if prev else None,
+                "volume": snap["volume"] if snap and snap.get("volume") is not None else float(b[-1].volume),
+                "date": b[-1].ts.date().isoformat(), "rsi14": ind["rsi14"], "sma20": ind["sma20"],
+                "sma50": ind["sma50"], "macd": ind["macd"], "macd_signal": ind["macd_signal"], "atr14": ind["atr14"],
+                "vol20_ann": vol20, "ret_20d": c[-1] / c[-21] - 1 if len(c) > 21 else None, "trend": trend,
+                "currency": snap["currency"] if snap else None, "source": b[-1].source, "delayed": True}
+
     def us_monitor(symbols: list[str]):
         rows, errs = [], []
         for s in symbols:
             try:
                 b = rt.stooq.bars(s)
                 rt.us_bars[s] = b
-                rows.append({"symbol": s, "close": float(b[-1].close), "date": b[-1].ts.date().isoformat(),
-                             "chg_1d": float(b[-1].close / b[-2].close - 1), "delayed": True})
+                rows.append(desk_row(s, b))
             except Exception as e:  # noqa: BLE001
                 errs.append(f"{s}: {e}")
         if not rows:
             return blocked("us.monitor", "no US data source: " + "; ".join(errs)[:160]
-                           + " (add a free Alpha Vantage key: scripts\\set-secret.ps1 alpha_vantage_key)")
-        return ok("us.monitor", {"rows": rows, "errors": errs},
-                  "delayed EOD: " + ", ".join(f"{r['symbol']} {r['chg_1d']:+.2%}" for r in rows))
+                           + " (pip install yfinance, or add a free Alpha Vantage key: "
+                             "scripts\\set-secret.ps1 alpha_vantage_key)")
+        return ok("us.monitor", {"rows": rows, "errors": errs, "source": rt.us_source,
+                                 "abyan_paper_quotes": rt.abyan_quote_source, "paid_configured": list(rt.paid_data)},
+                  "delayed: " + ", ".join(f"{r['symbol']} {r['price']:.2f} ({r['chg_1d'] or 0:+.2%}, RSI {r['rsi14'] or 0:.0f})"
+                                          for r in rows))
 
-    def saudi_monitor():
-        if not rt.secrets_has("sahmk_api_key"):
-            return blocked("saudi.monitor", "no licensed Saudi data provider configured (e.g. SAHMK API key)")
-        return blocked("saudi.monitor", "SAHMK adapter wiring pending verification of plan/licence")
+    def saudi_monitor(symbols: list[str] | None = None):
+        from titan.market.free import SAUDI_WATCH
+        symbols = symbols or list(SAUDI_WATCH)
+        note = None
+        if rt.secrets_has("sahmk_api_key"):
+            # licensed source has priority; its adapter is not implemented yet, so say so and fall back
+            note = "SAHMK key set but adapter pending verification of plan/licence; using free feed"
+        if rt.free is None:
+            return blocked("saudi.monitor", note or "no Saudi data source (pip install yfinance or a SAHMK API key)")
+        rows, errs = [], []
+        for s in symbols:
+            try:
+                r = desk_row(s, daily_bars(s))
+                r["name_ar"] = SAUDI_WATCH.get(s)
+                rows.append(r)
+            except Exception as e:  # noqa: BLE001
+                errs.append(f"{s}: {e}"[:160])
+        if not rows:
+            return blocked("saudi.monitor", "free feed returned no Saudi data: " + "; ".join(errs)[:200])
+        return ok("saudi.monitor", {"rows": rows, "errors": errs, "source": rt.free.name, "note": note},
+                  "تداول (متأخر): " + ", ".join(f"{r['symbol']} {r['price']:.2f} ({r['chg_1d'] or 0:+.2%})" for r in rows))
 
     def macro_monitor():
         if not rt.secrets_has("fred_api_key"):
