@@ -11,4 +11,3 @@ node_modules/
 data/
 backend/data/
 *.egg-info/
-*.egg-info/
