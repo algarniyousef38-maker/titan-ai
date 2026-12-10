@@ -2,7 +2,7 @@
 from pathlib import Path
 import re
 
-WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/titan-commands.yml"
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/titan-commands.yml"
 
 
 def test_publish_requires_successful_pytest_and_claude():
