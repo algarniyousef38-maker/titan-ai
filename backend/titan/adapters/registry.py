@@ -29,6 +29,12 @@ def directory(rt) -> list[dict]:
          "status": "not_configured", "mode": "PAPER",
          "detail_en": "not connected (needs IB Gateway + paper account login)",
          "detail_ar": "غير متصل (يحتاج IB Gateway وتسجيل دخول الحساب التجريبي)"},
+        {"key": "sahmk", "ar": "SAHMK (بيانات السوق السعودي)", "en": "SAHMK (Saudi market data)",
+         "markets": ["saudi_equity"], "status": "not_configured", "mode": "DATA",
+         "detail_en": ("API key set; data client not implemented yet" if rt.secrets_has("sahmk_api_key")
+                       else "not configured (needs SAHMK API key; data only, no order routing)"),
+         "detail_ar": ("المفتاح محفوظ؛ عميل البيانات لم يُنفَّذ بعد" if rt.secrets_has("sahmk_api_key")
+                       else "غير مهيأ (يحتاج مفتاح SAHMK؛ بيانات فقط بلا تنفيذ أوامر)")},
         {"key": "saudi", "ar": "وسيط سعودي (تداول)", "en": "Saudi broker", "markets": ["saudi_equity"],
          "status": "unavailable", "mode": "PAPER",
          "detail_en": "not connected (no verified authorized execution API)",

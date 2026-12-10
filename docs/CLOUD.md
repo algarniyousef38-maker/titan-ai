@@ -16,6 +16,30 @@ only the run layer gained a cloud mode. A new repo would split history and CI fo
 Unchanged caps: 5,000 SAR planning capital, US options ≤ 100 SAR (long, limit), leverage 1x,
 `LIVE_TRADING_DEFAULT=False`, no withdrawal/transfer code path, kill switch owner-only.
 
+## Owner login (web)
+- `/api/login` takes the owner token once and sets an **HttpOnly, SameSite=Strict** session cookie
+  (`Secure` in cloud mode, 12 h). The token is never stored in the browser.
+- Cookie-authenticated writes (`/api/kill`, `/api/cycle`, `/api/research/run`, logout) also need the
+  `X-Titan-CSRF` header; cross-site pages cannot send it, and foreign `Origin`s are refused.
+- 10 failed attempts per IP → 5-minute lockout (real client IP via proxy headers in cloud mode).
+- Releasing the kill switch needs the owner token re-entered, even with a valid session.
+- No endpoint enables live trading, changes risk caps or moves funds (asserted in tests).
+
+## Storage: why SQLite, not PostgreSQL/Redis (yet)
+The core store (`titan/store/db.py`) and its queries use SQLite features (`BEGIN IMMEDIATE`,
+`rowid`, boolean sums). A PostgreSQL port means rewriting the store and migrating trade history,
+which CLAUDE.md treats as owner-reviewed work, so it is a separate task. Redis has no job here yet:
+the cycle runs in-process. `docker-compose.yml` keeps the SQLite file on a named volume, so data
+persists across restarts on any Docker host.
+
+## One-command deploy on any Docker host (VPS)
+```
+cp .env.example .env          # fill TITAN_ALLOWED_HOSTS, TITAN_DOMAIN, TITAN_SECRET_OWNER_TOKEN
+docker compose --profile https up -d --build   # app + Caddy (automatic Let's Encrypt HTTPS)
+```
+Point the domain's DNS A record at the server first. Without `--profile https` the app listens on
+127.0.0.1:8766 only, for use behind your own HTTPS proxy.
+
 ## Run the container locally
 ```
 docker build -t titan .

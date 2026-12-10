@@ -137,5 +137,57 @@ def test_cloud_app_hsts_and_brokers(monkeypatch):
     m = c.get("/api/markets", headers={"X-Titan-Token": rt.owner_token}).json()
     assert "abyan" in m["brokers"] and any(b["key"] == "abyan" for b in m["broker_directory"])
     hq = c.get("/api/hq", headers={"X-Titan-Token": rt.owner_token}).json()
-    assert [b["key"] for b in hq["brokers"]] == ["paper", "binance", "abyan", "ibkr", "saudi"]
-    assert all(b["mode"] == "PAPER" for b in hq["brokers"])
+    assert [b["key"] for b in hq["brokers"]] == ["paper", "binance", "abyan", "ibkr", "sahmk", "saudi"]
+    assert all(b["mode"] in ("PAPER", "DATA") for b in hq["brokers"])
+
+
+def _client(cloud=False):
+    from fastapi.testclient import TestClient
+    from titan.api.server import create_app
+    from titan.company.runtime import CompanyRuntime
+    rt = CompanyRuntime(":memory:")
+    return rt, TestClient(create_app(rt, start_loop=False, cloud=cloud), base_url="https://testserver" if cloud else "http://testserver")
+
+
+def test_owner_login_sets_httponly_strict_cookie_and_logout_ends_it():
+    rt, c = _client(cloud=True)
+    assert c.get("/api/session").json()["authenticated"] is False
+    assert c.post("/api/login", json={"token": "wrong"}).status_code == 401
+    r = c.post("/api/login", json={"token": rt.owner_token})
+    assert r.status_code == 200
+    sc = r.headers["set-cookie"].lower()
+    assert "httponly" in sc and "samesite=strict" in sc and "secure" in sc
+    assert rt.owner_token not in r.text and rt.owner_token not in r.headers["set-cookie"]
+    assert c.get("/api/session").json() == {"authenticated": True, "mode": "PAPER"}
+    assert c.get("/api/overview").status_code == 200
+    c.post("/api/logout", headers={"X-Titan-CSRF": "1"})
+    assert c.get("/api/session").json()["authenticated"] is False
+    assert c.get("/api/overview").status_code == 401
+
+
+def test_cookie_writes_need_csrf_header_and_kill_switch_is_protected():
+    rt, c = _client()
+    assert c.post("/api/kill", json={}).status_code == 401              # anonymous: refused
+    c.post("/api/login", json={"token": rt.owner_token})
+    assert c.post("/api/kill", json={}).status_code == 403              # cookie without CSRF header
+    assert c.post("/api/kill", json={}, headers={"Origin": "https://evil.example", "X-Titan-CSRF": "1"}).status_code == 403
+    assert c.post("/api/kill", json={}, headers={"X-Titan-CSRF": "1"}).json()["kill_switch"] is True
+    # release needs the token re-entered even with a valid session
+    assert c.post("/api/kill/release", json={"token": "nope"}, headers={"X-Titan-CSRF": "1"}).status_code == 401
+    assert c.post("/api/kill/release", json={"token": rt.owner_token}, headers={"X-Titan-CSRF": "1"}).status_code == 200
+
+
+def test_login_lockout_after_repeated_failures():
+    rt, c = _client()
+    for _ in range(10):
+        assert c.post("/api/login", json={"token": "x"}).status_code == 401
+    assert c.post("/api/login", json={"token": rt.owner_token}).status_code == 429
+
+
+def test_no_endpoint_can_enable_live_or_change_caps():
+    rt, c = _client()
+    paths = {r.path for r in c.app.routes}
+    assert not any(w in p for p in paths for w in ("live", "withdraw", "transfer", "limits", "caps"))
+    from titan import config
+    assert config.LIVE_TRADING_DEFAULT is False and config.PLANNING_CAPITAL_SAR == D("5000")
+    assert config.IBKR_OPTIONS_MAX_SAR == D("100")

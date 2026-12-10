@@ -1,0 +1,34 @@
+# TITAN CAPITAL AI — one-command deployment (PAPER mode only). See docs/CLOUD.md.
+#   cp .env.example .env   # fill in, never commit .env
+#   docker compose up -d --build                    # app on :8766 (put your own HTTPS in front)
+#   docker compose --profile https up -d --build    # + Caddy with automatic HTTPS for TITAN_DOMAIN (VPS)
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      TITAN_CLOUD: "1"
+      PORT: "8766"
+    ports:
+      - "${TITAN_PUBLISH:-127.0.0.1:8766}:8766"   # loopback by default; Caddy reaches it on the compose network
+    volumes:
+      - titan-data:/data                            # SQLite ledger + history persist across restarts
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  caddy:
+    image: caddy:2
+    profiles: [https]
+    command: caddy reverse-proxy --from ${TITAN_DOMAIN:?set TITAN_DOMAIN in .env} --to app:8766
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy-data:/data
+    depends_on: [app]
+    restart: unless-stopped
+
+volumes:
+  titan-data:
+  caddy-data:

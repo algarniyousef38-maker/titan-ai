@@ -70,7 +70,7 @@ en:{title:"GitHub commands",back:"← Command center",refresh:"Refresh",login:"L
  notcfg:"Not configured: no GitHub read token on this PC. Run scripts\\set-secret.ps1 github_token (fine-grained, Issues: read-only, this repo). No data is made up.",
  error:"Could not reach GitHub:",ok:"Connected to GitHub",checked:"Last successful check",last:"Last command received",none:"No commands yet.",
  queued:"Queued","in-progress":"In progress",done:"Done",blocked:"Blocked — needs owner",failed:"Failed",refused:"Refused",attempt:"attempt",unavail:"n/a"}};
-let L=localStorage.getItem("lang")||"ar";const TOKEN=sessionStorage.getItem("tok")||"";let D=null;
+let L=localStorage.getItem("lang")||"ar";let D=null;
 const $=s=>document.querySelector(s),t=k=>T[L][k]??k;
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ft=s=>s?new Date(s).toLocaleString(L==="ar"?"ar-SA":"en-GB",{hour12:false}):t("unavail");
@@ -80,8 +80,7 @@ function applyLang(){document.documentElement.lang=L;document.documentElement.di
 $("#lang").onclick=()=>{L=L==="ar"?"en":"ar";localStorage.setItem("lang",L);applyLang()};
 $("#refresh").onclick=()=>load(true);
 async function load(refresh=false){
- if(!TOKEN){$("#needLogin").classList.remove("hide");$("#state").classList.add("hide");return}
- try{const r=await fetch("/api/commands"+(refresh?"?refresh=true":""),{headers:{"X-Titan-Token":TOKEN}});
+ try{const r=await fetch("/api/commands"+(refresh?"?refresh=true":""),{credentials:"same-origin"});
   if(r.status===401){$("#needLogin").classList.remove("hide");return} D=await r.json()}catch(e){D={configured:true,ok:false,error:String(e)}}
  render()}
 function render(){if(!D)return;const s=$("#state");s.classList.remove("err");

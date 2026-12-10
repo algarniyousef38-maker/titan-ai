@@ -10,6 +10,7 @@ limits, or moves funds.
 from __future__ import annotations
 
 import os
+import secrets as pysecrets
 import time
 from urllib.parse import urlparse
 import threading
@@ -31,6 +32,12 @@ STATIC = DASH.with_name("static")
 STATIC_TYPES = {".js": "text/javascript", ".glb": "model/gltf-binary", ".json": "application/json",
                 ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".png": "image/png",
                 ".jpg": "image/jpeg", ".webp": "image/webp"}
+
+
+SESSION_COOKIE = "titan_session"
+SESSION_TTL_S = 12 * 3600
+MAX_SESSIONS = 20
+MAX_FAILS, LOCKOUT_S = 10, 300
 
 
 class TokenBody(BaseModel):
@@ -80,15 +87,66 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
             "img-src 'self' data: blob:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         return resp
 
-    def auth(request: Request, x_titan_token: str = Header(default="")):
+    sessions: dict[str, float] = {}          # session id -> expiry (epoch s); in memory, lost on restart
+
+    def _check_token(request: Request, token: str) -> None:
         ip = request.client.host if request.client else "?"
         now = time.time()
-        recent = [t for t in fails.get(ip, []) if now - t < 300]
-        if len(recent) >= 10:
+        recent = [t for t in fails.get(ip, []) if now - t < LOCKOUT_S]
+        if len(recent) >= MAX_FAILS:
             raise HTTPException(429, "too many failed attempts; wait 5 minutes")
-        if not rt.verify_owner(x_titan_token):
+        if not rt.verify_owner(token):
             fails[ip] = recent + [now]
             raise HTTPException(401, "owner token required")
+
+    def _session_ok(sid: str | None) -> bool:
+        exp = sessions.get(sid or "")
+        if exp is None:
+            return False
+        if exp < time.time():
+            sessions.pop(sid, None)
+            return False
+        return True
+
+    def auth(request: Request, x_titan_token: str = Header(default="")):
+        """Owner only. Either the X-Titan-Token header (scripts/API clients) or the HttpOnly session
+        cookie set by /api/login. Cookie-authenticated writes also need X-Titan-CSRF: a cross-site
+        page cannot add that header without a CORS preflight, which this app never grants."""
+        if x_titan_token:
+            return _check_token(request, x_titan_token)
+        if _session_ok(request.cookies.get(SESSION_COOKIE)):
+            if request.method not in ("GET", "HEAD") and request.headers.get("x-titan-csrf") != "1":
+                raise HTTPException(403, "missing CSRF header")
+            return None
+        _check_token(request, "")
+
+    @app.post("/api/login")
+    def login(request: Request, body: TokenBody):
+        _check_token(request, body.token)
+        now = time.time()
+        for k in [k for k, v in sessions.items() if v < now]:
+            sessions.pop(k, None)
+        while len(sessions) >= MAX_SESSIONS:                # oldest session out
+            sessions.pop(min(sessions, key=sessions.get))
+        sid = pysecrets.token_urlsafe(32)
+        sessions[sid] = now + SESSION_TTL_S
+        rt.store.decision("owner_login", "", "ok", {"ip": request.client.host if request.client else "?"})
+        resp = JSONResponse({"ok": True, "expires_in_s": SESSION_TTL_S})
+        resp.set_cookie(SESSION_COOKIE, sid, max_age=SESSION_TTL_S, httponly=True, secure=cloud, samesite="strict",
+                        path="/")
+        return resp
+
+    @app.post("/api/logout")
+    def logout(request: Request):
+        sessions.pop(request.cookies.get(SESSION_COOKIE) or "", None)
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(SESSION_COOKIE, path="/")
+        return resp
+
+    @app.get("/api/session")
+    def session(request: Request):
+        """Is this browser logged in? Never 401, so the login page loads without console errors."""
+        return {"authenticated": _session_ok(request.cookies.get(SESSION_COOKIE)), "mode": "PAPER"}
 
     @app.get("/", include_in_schema=False)
     def index():
@@ -323,7 +381,7 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
 
     @app.post("/api/kill/release", dependencies=[Depends(auth)])
     def release(request: Request, body: TokenBody):
-        auth(request, body.token)                 # failed re-entries count toward the lockout
+        _check_token(request, body.token)         # token re-entered even with a session; failures count
         try:
             rt.release_kill(body.token)          # token re-entered: second factor of intent
         except PermissionError as e:
