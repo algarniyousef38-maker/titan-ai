@@ -189,7 +189,7 @@ def test_ceo_uses_owner_session_and_grounded_market_context(rt, monkeypatch):
         assert len(context["department_directory"]) == 20
         assert context["department_directory"]["saudi_equities"]["activity"]["tasks"] >= 1
         report = context["market_report"]
-        assert report["desks"]["saudi_equities"]["data"]["rows"][0]["price"] == 31.5
+        assert float(report["desks"]["saudi_equities"]["data"]["rows"][0]["price"]) == 31.5
         assert report["crypto"]["rows"][0]["symbol"] == "BTC-USD"
         assert report["sources"]["abyan_paper_quotes"] == "yfinance-delayed"
         assert rt.owner_token not in request.data.decode("utf-8")
