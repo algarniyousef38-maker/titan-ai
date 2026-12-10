@@ -571,7 +571,7 @@ CREATE TRIGGER IF NOT EXISTS mkt_fwd_no_d BEFORE DELETE ON mkt_forward BEGIN SEL
 
 
 def ensure_schema(store) -> None:
-    store._c.executescript(MKT_SCHEMA)
+    store.executescript(MKT_SCHEMA)     # portable: SQLite or PostgreSQL (titan.store.pg translates)
 
 
 def record_run(store, rep: dict) -> int:
