@@ -541,7 +541,7 @@ export function createHQ(host, opts) {
       const seat = o.seats[a.seat % o.seats.length];
       const clip = a.running ? 'sit_table_gestic_thoughtful' : 'sit_table_idle_neutral_01';
       const meta = { kind: 'agent', code, unit: a.unit, a };
-      if (S.figures.has(code)) { const h = S.figures.get(code); h.userData.meta = meta; Object.assign(h.userData, { code, a }); if (!h.userData.walking) playClip(h, clip); continue; }
+      if (S.figures.has(code)) { const h = S.figures.get(code); if (!h) continue;   /* still loading */ h.userData.meta = meta; Object.assign(h.userData, { code, a }); if (!h.userData.walking) playClip(h, clip); continue; }
       S.figures.set(code, null);
       const arrive = firstSync.done && !S.reduced;
       const start = arrive ? { x: o.cx > 0 ? 1.6 : -1.6, z: CORE.z0 - 0.6 } : seat;

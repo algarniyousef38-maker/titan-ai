@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import socket
 from datetime import datetime, timezone
 
@@ -211,7 +212,14 @@ def build_handlers(rt) -> dict:
             rt.store.put("caps_fingerprint", fp)
         elif pinned != fp:
             findings.append("hard-cap source changed since pin (re-pin requires owner)")
-        if rt.bind_host not in ("127.0.0.1", "localhost", "::1"):
+        if getattr(rt, "cloud", False):
+            # cloud: 0.0.0.0 is expected inside the container; the guard is the host allow-list,
+            # a strong owner token and no live flag. Re-checked on every audit, not only at start.
+            from titan.__main__ import cloud_preflight
+            problem = cloud_preflight(os.environ)
+            if problem:
+                findings.append(f"cloud guard: {problem}")
+        elif rt.bind_host not in ("127.0.0.1", "localhost", "::1"):
             findings.append(f"dashboard bound to {rt.bind_host}, not loopback")
         if rt.risk.config.live_trading_enabled:
             findings.append("live trading flag is on")

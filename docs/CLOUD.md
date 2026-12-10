@@ -25,17 +25,30 @@ Unchanged caps: 5,000 SAR planning capital, US options ≤ 100 SAR (long, limit)
 - Releasing the kill switch needs the owner token re-entered, even with a valid session.
 - No endpoint enables live trading, changes risk caps or moves funds (asserted in tests).
 
-## Storage: why SQLite, not PostgreSQL/Redis (yet)
-The core store (`titan/store/db.py`) and its queries use SQLite features (`BEGIN IMMEDIATE`,
-`rowid`, boolean sums). A PostgreSQL port means rewriting the store and migrating trade history,
-which CLAUDE.md treats as owner-reviewed work, so it is a separate task. Redis has no job here yet:
-the cycle runs in-process. `docker-compose.yml` keeps the SQLite file on a named volume, so data
-persists across restarts on any Docker host.
+## Storage: PostgreSQL + Redis (cloud), SQLite (local)
+- `DATABASE_URL` set → `titan.store.pg.PgStore`: paper trades, orders, audit/decision log, equity curve,
+  research ledgers and the **kill switch** are stored in PostgreSQL and survive restarts and redeploys.
+  The same SQL runs on both engines; append-only tables keep their UPDATE/DELETE-refusing triggers.
+- `REDIS_URL` set → owner login sessions (hashed ids) and the failed-login lockout live in Redis, shared by
+  instances and kept across app restarts. If Redis is down, login **fails closed** (503).
+- Neither set → SQLite under `--data` (the local Windows app, unchanged).
+- **Kill switch, fail-closed:** engaged in memory first, then persisted; re-read from the database right
+  before every new entry (so a stop pressed on another instance is honoured); an unreadable database
+  counts as ENGAGED. Release (owner token re-entered) writes "off" to the database first; if that write
+  fails, the switch stays on. `/api/health` reports `ok:false` while the database is unreachable.
+- **Moving local history to the cloud (copy only):**
+  `python -m titan.store.migrate --sqlite backend/data/titan.db --to "$DATABASE_URL"`, run once before the
+  first cloud start. The SQLite file is opened read-only; the command refuses a target that already has
+  orders/decisions.
+- Verified 2026-12-10: whole pytest suite on PostgreSQL 16 + Redis 7 (CI job `pytest-postgres`), and a
+  `docker compose up` where a kill switch, an owner session and the audit trail survived restarting every
+  container.
 
 ## One-command deploy on any Docker host (VPS)
 ```
-cp .env.example .env          # fill TITAN_ALLOWED_HOSTS, TITAN_DOMAIN, TITAN_SECRET_OWNER_TOKEN
-docker compose --profile https up -d --build   # app + Caddy (automatic Let's Encrypt HTTPS)
+cp .env.example .env          # fill TITAN_ALLOWED_HOSTS, TITAN_DOMAIN, TITAN_SECRET_OWNER_TOKEN,
+                              #      POSTGRES_PASSWORD, REDIS_PASSWORD
+docker compose --profile https up -d --build   # app + PostgreSQL + Redis + Caddy (automatic HTTPS)
 ```
 Point the domain's DNS A record at the server first. Without `--profile https` the app listens on
 127.0.0.1:8766 only, for use behind your own HTTPS proxy.
@@ -48,11 +61,12 @@ docker run -p 8766:8766 -e TITAN_ALLOWED_HOSTS=localhost \
 ```
 
 ## Free hosting (owner action — needs the owner's account)
-`render.yaml` is a Render Blueprint on the **free** plan. Limits the owner must accept first:
-- the service sleeps after ~15 min without traffic, so the 60-s company cycle pauses while asleep;
-- the free disk is not persistent: the SQLite paper ledger and history reset on each deploy/restart.
-  A persistent disk (or managed Postgres via the existing `pg` extra) is a **paid** add-on and
-  needs the owner's approval before it is enabled.
+`render.yaml` is a Render Blueprint: web service + PostgreSQL (`titan-db`) + Key Value (`titan-sessions`),
+all on **free** plans, wired through `DATABASE_URL` / `REDIS_URL` automatically. Limits to accept first:
+- the free web service sleeps after ~15 min without traffic, so the 60-s company cycle pauses while asleep;
+- the free Key Value has no persistence (a restart only logs the owner out; trading state is in PostgreSQL);
+- check Render's current terms for the free database (size, expiry) — upgrading any of them is **paid**
+  and needs the owner's approval.
 
 Steps: Render → New → Blueprint → this repo/branch → set `TITAN_ALLOWED_HOSTS` and
 `TITAN_SECRET_OWNER_TOKEN` in the dashboard → deploy. Optional keys use the same pattern,

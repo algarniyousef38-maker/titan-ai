@@ -10,7 +10,6 @@ limits, or moves funds.
 from __future__ import annotations
 
 import os
-import secrets as pysecrets
 import time
 from urllib.parse import urlparse
 import threading
@@ -36,7 +35,6 @@ STATIC_TYPES = {".js": "text/javascript", ".glb": "model/gltf-binary", ".json": 
 
 SESSION_COOKIE = "titan_session"
 SESSION_TTL_S = 12 * 3600
-MAX_SESSIONS = 20
 MAX_FAILS, LOCKOUT_S = 10, 300
 
 
@@ -49,7 +47,8 @@ class KillBody(BaseModel):
     flatten: bool = False
 
 
-def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, cloud: bool = False) -> FastAPI:
+def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, cloud: bool = False,
+               session_store=None) -> FastAPI:
     stop = threading.Event()
 
     @asynccontextmanager
@@ -63,7 +62,6 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
     app = FastAPI(title="TITAN CAPITAL AI", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     extra = [h.strip().lower() for h in os.environ.get("TITAN_ALLOWED_HOSTS", "").split(",") if h.strip()]
     allowed_hosts = {"127.0.0.1", "localhost", "[::1]", "testserver", *extra}
-    fails: dict[str, list[float]] = {}
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -87,26 +85,30 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
             "img-src 'self' data: blob:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         return resp
 
-    sessions: dict[str, float] = {}          # session id -> expiry (epoch s); in memory, lost on restart
+    from titan.security.sessions import from_env as _sessions_from_env
+    sessions = session_store if session_store is not None else _sessions_from_env()
+
+    def _ip(request: Request) -> str:
+        return request.client.host if request.client else "?"
+
+    def _guarded(fn, *a):
+        try:
+            return fn(*a)
+        except HTTPException:
+            raise
+        except Exception:  # noqa: BLE001 - session store down: fail closed, nobody gets in
+            raise HTTPException(503, "session store unavailable")
 
     def _check_token(request: Request, token: str) -> None:
-        ip = request.client.host if request.client else "?"
-        now = time.time()
-        recent = [t for t in fails.get(ip, []) if now - t < LOCKOUT_S]
-        if len(recent) >= MAX_FAILS:
+        ip = _ip(request)
+        if _guarded(sessions.failures, ip, LOCKOUT_S) >= MAX_FAILS:
             raise HTTPException(429, "too many failed attempts; wait 5 minutes")
         if not rt.verify_owner(token):
-            fails[ip] = recent + [now]
+            _guarded(sessions.fail, ip, LOCKOUT_S)
             raise HTTPException(401, "owner token required")
 
     def _session_ok(sid: str | None) -> bool:
-        exp = sessions.get(sid or "")
-        if exp is None:
-            return False
-        if exp < time.time():
-            sessions.pop(sid, None)
-            return False
-        return True
+        return bool(sid) and _guarded(sessions.valid, sid)
 
     def auth(request: Request, x_titan_token: str = Header(default="")):
         """Owner only. Either the X-Titan-Token header (scripts/API clients) or the HttpOnly session
@@ -123,14 +125,8 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
     @app.post("/api/login")
     def login(request: Request, body: TokenBody):
         _check_token(request, body.token)
-        now = time.time()
-        for k in [k for k, v in sessions.items() if v < now]:
-            sessions.pop(k, None)
-        while len(sessions) >= MAX_SESSIONS:                # oldest session out
-            sessions.pop(min(sessions, key=sessions.get))
-        sid = pysecrets.token_urlsafe(32)
-        sessions[sid] = now + SESSION_TTL_S
-        rt.store.decision("owner_login", "", "ok", {"ip": request.client.host if request.client else "?"})
+        sid = _guarded(sessions.create, SESSION_TTL_S)
+        rt.store.decision("owner_login", "", "ok", {"ip": _ip(request), "sessions": sessions.kind})
         resp = JSONResponse({"ok": True, "expires_in_s": SESSION_TTL_S})
         resp.set_cookie(SESSION_COOKIE, sid, max_age=SESSION_TTL_S, httponly=True, secure=cloud, samesite="strict",
                         path="/")
@@ -138,7 +134,7 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
 
     @app.post("/api/logout")
     def logout(request: Request):
-        sessions.pop(request.cookies.get(SESSION_COOKIE) or "", None)
+        _guarded(sessions.drop, request.cookies.get(SESSION_COOKIE))
         resp = JSONResponse({"ok": True})
         resp.delete_cookie(SESSION_COOKIE, path="/")
         return resp
@@ -204,8 +200,13 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
 
     @app.get("/api/health")
     def health():
-        return {"ok": True, "running": rt.running, "cycle": rt.cycle_no, "mode": "PAPER",
-                "deployment": "cloud" if cloud else "local"}
+        try:
+            db_ok = rt.store.ping()
+        except Exception:  # noqa: BLE001
+            db_ok = False
+        return {"ok": db_ok, "running": rt.running, "cycle": rt.cycle_no, "mode": "PAPER",
+                "deployment": "cloud" if cloud else "local", "db": getattr(rt.store, "backend", "sqlite"),
+                "sessions": sessions.kind, "kill_switch": rt.state.kill_switch}
 
     @app.get("/api/overview", dependencies=[Depends(auth)])
     def overview():
@@ -320,7 +321,7 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
         import shutil
         db = rt.data_dir / "titan.db"
         return {"llm": rt.router.status(),
-                "tokens_by_day": rt.store.q("SELECT substr(ts,1,10) day, tier, SUM(tokens_in+tokens_out) tokens "
+                "tokens_by_day": rt.store.q("SELECT substr(ts,1,10) AS day, tier, SUM(tokens_in+tokens_out) tokens "
                                             "FROM token_usage GROUP BY day, tier ORDER BY day DESC LIMIT 30"),
                 "workers": {"max": rt.workforce.max_workers, "active": rt.workforce.stats()["active_now"]},
                 "tasks_by_function": rt.store.q("SELECT function, COUNT(*) n, AVG(ms) avg_ms, SUM(status='error') errors, "
@@ -358,7 +359,7 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
         return {"catalog": [{"key": h.key, "ar": h.title_ar, "en": h.title_en, "source": h.source, "assumptions": h.assumptions,
                              "data": h.data, "falsify": h.falsify, "tradable_now": h.tradable_now,
                              "available": "crypto_daily" in h.needs} for h in lab.CATALOG],
-                "datasets": rt.store.q("SELECT hash, created, source, symbols, interval, start, end, bars, gaps, provenance "
+                "datasets": rt.store.q("SELECT hash, created, source, symbols, interval, start, \"end\", bars, gaps, provenance "
                                        "FROM lab_dataset ORDER BY created DESC LIMIT 10"),
                 "experiments": exps,
                 "markets": list(lab.MARKETS),

@@ -35,6 +35,7 @@ from titan.market.feeds import BinancePublic, EdgarFacts, FeedError, StooqDaily
 from titan.risk.engine import RiskEngine
 from titan.risk.state import AccountState, RiskState
 from titan.scheduling.sessions import SessionCalendar
+from titan.store import db
 from titan.store.db import Store, iso
 
 ACCOUNT = "paper-crypto"
@@ -63,10 +64,11 @@ class StoreNotifier(Notifier):
 class CompanyRuntime:
     def __init__(self, data_dir: str | Path = "data", bind_host: str = "127.0.0.1", interval: str = "15m",
                  binance: BinancePublic | None = None, stooq: StooqDaily | None = None, max_workers: int = 8,
-                 secret_store=None, seed: int | None = None):
+                 secret_store=None, seed: int | None = None, cloud: bool = False):
         self.data_dir = Path(data_dir)
-        self.store = Store(self.data_dir / "titan.db") if str(data_dir) != ":memory:" else Store(":memory:")
+        self.store = db.open_store(data_dir)        # PostgreSQL when DATABASE_URL is set, else SQLite
         self.bind_host = bind_host
+        self.cloud = cloud                 # cloud deployment: security audit checks the cloud guard instead
         self.interval = interval
         self.interval_s = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}[interval]
         self.bars_per_year = int(365 * 24 * 3600 / self.interval_s)
@@ -314,16 +316,36 @@ class CompanyRuntime:
             self._persist_resting()
         return out
 
+    def kill_guard(self) -> bool:
+        """True = do not open anything. Fail-closed: re-reads the persisted switch (another
+        instance or the owner may have engaged it) and treats an unreadable store as ENGAGED."""
+        try:
+            ks = self.store.get("kill_switch", {"on": False})
+        except Exception as e:  # noqa: BLE001 - store down: stop trading, never guess "off"
+            if not self.state.kill_switch:
+                self.state.engage_kill_switch(f"state store unreachable (fail-closed): {type(e).__name__}")
+            return True
+        if ks.get("on") and not self.state.kill_switch:
+            self.state.engage_kill_switch(ks.get("reason") or "persisted")
+        return self.state.kill_switch
+
     def engage_kill(self, reason: str) -> None:
-        if not self.state.kill_switch:
-            self.state.engage_kill_switch(reason)
+        if self.state.kill_switch:
+            return
+        self.state.engage_kill_switch(reason)           # in memory first: the stop never waits for I/O
+        try:
             self.store.put("kill_switch", {"on": True, "reason": reason, "ts": iso()})
             self.store.decision("kill_switch", "company", "engaged", {"reason": reason})
             self.store.notify("risk_breach", "Kill switch engaged / تم تفعيل إيقاف الطوارئ", reason, True)
+        except Exception as e:  # noqa: BLE001 - stays engaged in memory; persisted on the next cycle
+            self._kill_unpersisted = type(e).__name__
 
     def release_kill(self, token: str) -> None:
-        self.state.release_kill_switch(token, self.verify_owner)
+        """Owner only. Persist 'off' first: if the store write fails the switch stays engaged."""
+        if not self.verify_owner(token):
+            raise PermissionError("kill switch release requires owner authentication")
         self.store.put("kill_switch", {"on": False, "reason": None, "ts": iso()})
+        self.state.release_kill_switch(token, self.verify_owner)
         self.store.decision("kill_switch", "company", "released", {"by": "owner"})
 
     def flatten_all(self, reason: str) -> list[dict]:
@@ -528,7 +550,7 @@ class CompanyRuntime:
                             {"proposal": {k: v for k, v in proposal.items() if k not in ("forecast",)}, "verdict": verdict})
         if not verdict["approved"]:
             return {"symbol": sym, "board": "rejected", "yes": verdict["yes"]}
-        if self.state.kill_switch:                      # emergency stop wins, re-checked right before submit
+        if self.kill_guard():                           # emergency stop wins, re-checked right before submit
             return {"symbol": sym, "skipped": "kill switch engaged"}
         a = self.config.accounts[0]
         price = q.ask
@@ -691,12 +713,13 @@ class CompanyRuntime:
     def daily_report(self) -> dict:
         s = self.store
         ct = self.trade_pnls()
+        today = datetime.now(timezone.utc).date().isoformat()     # stored ts are ISO-8601 UTC strings
         return {"ts": iso(), "equity_sar": float(self.state.accounts[ACCOUNT].current_equity_sar),
                 "venue": self.execution_venue, "open_positions": len(self.broker.positions), "closed_trades": len(ct),
                 "realized_pnl_sar_net": round(sum(ct), 2), "wins": sum(1 for x in ct if x > 0),
-                "orders_today": s.one("SELECT COUNT(*) FROM orders WHERE ts >= date('now')"),
-                "rejections_today": s.one("SELECT COUNT(*) FROM orders WHERE ts >= date('now') AND risk_approved=0"),
-                "errors_today": s.one("SELECT COUNT(*) FROM errors WHERE ts >= date('now')"),
+                "orders_today": s.one("SELECT COUNT(*) FROM orders WHERE ts >= ?", (today,)),
+                "rejections_today": s.one("SELECT COUNT(*) FROM orders WHERE ts >= ? AND risk_approved=0", (today,)),
+                "errors_today": s.one("SELECT COUNT(*) FROM errors WHERE ts >= ?", (today,)),
                 "agents": self.workforce.stats(), "kill_switch": self.state.kill_switch}
 
     def departments(self) -> list[dict]:

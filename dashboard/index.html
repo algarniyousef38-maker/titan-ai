@@ -470,7 +470,7 @@ async function wireHQ3(){const slot=$("#hq3slot");if(!slot)return;
  HQ3.host.setAttribute("aria-label",t("hq")+" — "+t("hq3_keys"));
  slot.appendChild(HQ3.host);
  try{
-  if(!HQ3.api){HQ3.loading=HQ3.loading||import("/static/hq3d/hq3d.js?v=3");const m=await HQ3.loading;
+  if(!HQ3.api){HQ3.loading=HQ3.loading||import("/static/hq3d/hq3d.js?v=4");const m=await HQ3.loading;
    if(!HQ3.api)HQ3.api=m.createHQ(HQ3.host,{lang:L,t,reducedMotion:REDUCED,onUnit:k=>openDept(k),onAgent:hq3Agent,onReview:hq3Review,
     onView:v=>{if(HQ3.view!==v){HQ3.view=v;hq3SyncBar()}},onAssets:a=>{HQ3.assets=a;const e=$("#hq3load");if(e)e.innerHTML=hq3LoadText()}});
    HQ3.api.setView(HQ3.view)}

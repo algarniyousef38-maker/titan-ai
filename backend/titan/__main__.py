@@ -66,7 +66,7 @@ def main(argv=None):
         secrets = SecretStore(EnvBackend()) if a.cloud else SecretStore()
     except Exception:  # noqa: BLE001
         secrets = None
-    rt = CompanyRuntime(a.data, bind_host=a.host, secret_store=secrets, max_workers=a.workers)
+    rt = CompanyRuntime(a.data, bind_host=a.host, secret_store=secrets, max_workers=a.workers, cloud=a.cloud)
     if a.rotate_token:
         print(f"New owner token: {rt.rotate_owner_token()}")
         print("The old token no longer works. Restart TITAN (scripts\\start.ps1).")

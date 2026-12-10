@@ -9,7 +9,7 @@ COPY backend/pyproject.toml backend/pyproject.toml
 COPY backend/titan backend/titan
 COPY dashboard dashboard
 # Editable install keeps the repo layout (the API serves ../dashboard relative to the package).
-RUN pip install --no-cache-dir -e "./backend[api]" \
+RUN pip install --no-cache-dir -e "./backend[api,pg]" \
  && useradd --create-home --uid 10001 titan \
  && mkdir -p /data && chown titan:titan /data
 
