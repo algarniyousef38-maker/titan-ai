@@ -170,6 +170,7 @@ jobs:
           timeout 600 python -m pytest -q -p no:cacheprovider -o faulthandler_timeout=120 < /dev/null > "$RUNNER_TEMP/pytest.txt" 2>&1
           rc=$?
           echo "pytest exit: $rc"
+          echo "pytest_rc=$rc" >> "$GITHUB_OUTPUT"
           tail -n 80 "$RUNNER_TEMP/pytest.txt"
           if [ "$rc" = 124 ]; then
             echo "tests=pytest timed out after 600s (hung)" >> "$GITHUB_OUTPUT"
@@ -179,7 +180,8 @@ jobs:
       - id: publish
         if: >-
           steps.claim.outputs.comment_id != '' && steps.verify.outputs.changed != '0' &&
-          steps.verify.outputs.protected_rc == '0' && steps.verify.outputs.blocked == '0'
+          steps.verify.outputs.protected_rc == '0' && steps.verify.outputs.blocked == '0' &&
+          steps.verify.outputs.pytest_rc == '0' && steps.claude.outcome == 'success'
         run: |
           git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${TITAN_REPO}.git" "HEAD:refs/heads/${{ steps.prep.outputs.branch }}"
           $CMD pr --comment-id "${{ steps.claim.outputs.comment_id }}" --head "${{ steps.prep.outputs.branch }}" \
