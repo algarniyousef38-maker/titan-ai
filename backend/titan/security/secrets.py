@@ -39,6 +39,26 @@ class SecretStore:
         return "SecretStore(<redacted>)"
 
 
+class EnvBackend:
+    """Read-only secrets from environment variables, for cloud hosts whose secret
+    manager injects env vars (Render/Fly/Koyeb/Docker). Name `owner_token` is read
+    from TITAN_SECRET_OWNER_TOKEN. Writing is refused: rotate secrets in the host's
+    dashboard, never from inside the app."""
+
+    PREFIX = "TITAN_SECRET_"
+
+    def __init__(self, environ=None):
+        import os
+        self._env = os.environ if environ is None else environ
+
+    def get_password(self, service: str, username: str) -> str | None:
+        v = self._env.get(self.PREFIX + username.upper())
+        return v or None
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        raise RuntimeError("cloud secrets are read-only; set them in the hosting provider's secret settings")
+
+
 def redact(text: str, secrets: list[str]) -> str:
     """Remove any known secret values from text before logging."""
     for s in secrets:

@@ -15,6 +15,7 @@ import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from titan.company.departments import DEPARTMENTS, all_roles
@@ -63,17 +64,10 @@ def seed_registry(store: Store) -> int:
     kept = {(r["code"], r["role"]): (r["tasks_done"], r["errors"], r["last_active"])
             for r in store.q("SELECT code, role, tasks_done, errors, last_active FROM agents")}
     full = [row + kept.get((row[1], row[3]), (0, 0, None)) for row in rows]
-    with store._lock:
-        c = store._c
-        c.execute("BEGIN")
-        try:
-            c.execute("DELETE FROM agents")
-            c.executemany("INSERT INTO agents(id,code,dept,role,function,tasks_done,errors,last_active) "
-                          "VALUES(?,?,?,?,?,?,?,?)", full)
-            c.execute("COMMIT")
-        except Exception:
-            c.execute("ROLLBACK")
-            raise
+    with store.transaction():
+        store.exec("DELETE FROM agents")
+        store.many_in_tx("INSERT INTO agents(id,code,dept,role,function,tasks_done,errors,last_active) "
+                         "VALUES(?,?,?,?,?,?,?,?)", full)
     return len(rows)
 
 
@@ -183,7 +177,8 @@ class Workforce:
             "active_now": len(self._active),
             "peak_concurrent": self.peak_active,
             "max_concurrent": self.max_workers,
-            "activated_24h": s.one("SELECT COUNT(*) FROM agents WHERE last_active >= datetime('now','-1 day')"),
+            "activated_24h": s.one("SELECT COUNT(*) FROM agents WHERE last_active >= ?",
+                                   ((datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds"),)),
             "activated_ever": s.one("SELECT COUNT(*) FROM agents WHERE last_active IS NOT NULL"),
             "tasks_total": s.one("SELECT COUNT(*) FROM task_log"),
             "cache_hits_session": self.cache_hits,

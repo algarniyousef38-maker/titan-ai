@@ -1,0 +1,84 @@
+# TITAN CAPITAL AI — one-command deployment (PAPER mode only). See docs/CLOUD.md.
+#   cp .env.example .env   # fill in, never commit .env
+#   docker compose up -d --build                    # app + PostgreSQL + Redis, app on 127.0.0.1:8766
+#   docker compose --profile https up -d --build    # + Caddy with automatic HTTPS for TITAN_DOMAIN (VPS)
+# Paper trades, the audit trail and the kill switch live in PostgreSQL (volume pg-data);
+# owner login sessions and lockout counters live in Redis (volume redis-data). Neither is
+# published to the internet: both are reachable only on the compose network.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: titan
+      POSTGRES_USER: titan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U titan -d titan"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    restart: unless-stopped
+
+  app:
+    build: .
+    env_file: .env
+    environment:
+      TITAN_CLOUD: "1"
+      PORT: "8766"
+      DATABASE_URL: postgresql://titan:${POSTGRES_PASSWORD}@postgres:5432/titan
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      # Only Caddy (fixed address below) may set X-Forwarded-For; anyone else's is ignored.
+      TITAN_TRUSTED_PROXIES: 172.30.0.10
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports:
+      - "${TITAN_PUBLISH:-127.0.0.1:8766}:8766"   # loopback by default; Caddy reaches it on the compose network
+    volumes:
+      - titan-data:/data                            # local files only (no database here when DATABASE_URL is set)
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  caddy:
+    image: caddy:2
+    profiles: [https]
+    command: caddy reverse-proxy --from ${TITAN_DOMAIN:-titan.example.com} --to app:8766
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy-data:/data
+    depends_on: [app]
+    restart: unless-stopped
+    networks:
+      default:
+        ipv4_address: 172.30.0.10   # the one trusted proxy (TITAN_TRUSTED_PROXIES)
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  pg-data:
+  redis-data:
+  titan-data:
+  caddy-data:
