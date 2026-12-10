@@ -50,6 +50,9 @@ Unchanged caps: 5,000 SAR planning capital, US options ≤ 100 SAR (long, limit)
   container.
 
 ## One-command deploy on any Docker host (VPS)
+Easiest: `./scripts/deploy.sh your-domain.com` — writes `.env` (mode 600) with random PostgreSQL/Redis
+passwords and an owner token (printed once), then runs the command below and waits for `/api/health`.
+Re-running keeps `.env` and all data. Manual equivalent:
 ```
 cp .env.example .env          # fill TITAN_ALLOWED_HOSTS, TITAN_DOMAIN, TITAN_SECRET_OWNER_TOKEN,
                               #      POSTGRES_PASSWORD, REDIS_PASSWORD
