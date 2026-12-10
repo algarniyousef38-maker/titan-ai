@@ -2,7 +2,7 @@
 
 **Status:** research backlog only; NOT 100 independently verified academic papers, implementations, or profitable systems. Category links are discovery sources, **not individual paper citations**. Do not represent these as validated or deployable strategies.
 
-**Safety:** paper trading only. No live orders, no credential handling, no broker permission changes. Respect existing architecture and risk caps. Some options and leveraged strategies are incompatible with current caps; flag them as research-only, not execution-ready.
+**Scope: research and strategy analysis ONLY.** No trading of any kind, including paper trading, simulated order execution, live orders, order routing, broker execution connections, account access, or credential handling. Historical backtesting and statistical scenario simulation are allowed strictly as research calculations, not as an order-execution workflow. Preserve existing code and safety boundaries; do not activate execution components. Options and leveraged concepts are research topics only.
 
 ## Trend and Momentum
 
@@ -189,6 +189,6 @@ Discovery source: https://github.com/robertmartin8/PyPortfolioOpt
 2. For each candidate, find and verify a distinct primary research paper or reputable original strategy specification, publication date, author, license, accessible code and data. Record missing evidence explicitly.
 3. Build a machine-readable catalog with fields `id`, `category`, `strategy`, `source_url`, `paper_url`, `code_url`, `license`, `market`, `data_requirements`, `rules`, `cost_model`, `test_status`, `out_of_sample_results`, `limitations`, `reviewer_notes`.
 4. Implement reproducible backtests, point-in-time data controls, realistic fees/slippage, walk-forward and out-of-sample tests; report Sharpe, Sortino, drawdown and confidence intervals. Avoid survivorship/look-ahead bias and overfitting.
-5. Build a web research lab integrated with existing company/agent UI: searchable catalog, strategy detail, provenance, experiments, run logs, approvals and reports in Arabic/English.
-6. Keep all connectors read-only or paper-mode. No real trades, no withdrawal/transfer actions. Never invent market prices, backtest results or claims of profitability.
+5. Build a web research lab integrated with existing company/agent UI: searchable catalog, strategy detail, provenance, experiments, research run logs, reviews and reports in Arabic/English.
+6. Use research-data-only connectors when authorized. Do not connect broker accounts for execution; do not enable paper or live trading, simulated order placement, withdrawals, transfers, or any execution workflows. Never invent market prices, backtest results or claims of profitability.
 7. Deliver changes as reviewed PRs with tests, documentation, and a summary of unverified items.
