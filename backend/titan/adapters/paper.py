@@ -26,7 +26,8 @@ class PaperBroker(BrokerAdapter):
 
     def __init__(self, account_id: str, currency: str, cash: Decimal, quote_fn: Callable[[OrderRequest], Quote],
                  clock: Callable[[], datetime], slippage_bps: Decimal = Decimal("5"),
-                 fee_bps: Decimal = Decimal("10")):
+                 fee_bps: Decimal = Decimal("10"),
+                 fee_fn: Callable[[OrderRequest, Decimal], Decimal] | None = None):
         self.account_id = account_id
         self.currency = currency
         self.cash = cash
@@ -35,6 +36,7 @@ class PaperBroker(BrokerAdapter):
         self._clock = clock
         self.slippage_bps = slippage_bps
         self.fee_bps = fee_bps
+        self._fee_fn = fee_fn          # broker-specific commission model (e.g. per share / per contract)
         self.events: list[OrderEvent] = []
         self.resting: dict[str, OrderRequest] = {}  # unfilled limit orders by client id
 
@@ -90,7 +92,7 @@ class PaperBroker(BrokerAdapter):
     def _fill(self, order: OrderRequest, px: Decimal) -> OrderEvent:
         mult = order.instrument.multiplier
         signed = order.quantity if order.side == Side.BUY else -order.quantity
-        fee = px * order.quantity * mult * self.fee_bps / Decimal("10000")
+        fee = self._fee_fn(order, px) if self._fee_fn else px * order.quantity * mult * self.fee_bps / Decimal("10000")
         if order.side == Side.BUY and px * order.quantity * mult + fee > self.cash:
             # A cash account cannot spend money it does not have: no implicit margin.
             ev = OrderEvent(order.client_order_id, None, OrderStatus.REJECTED, Decimal("0"), None, self._clock(),
