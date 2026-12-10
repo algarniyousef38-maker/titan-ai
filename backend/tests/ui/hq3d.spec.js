@@ -81,6 +81,11 @@ const canvasVariety = page => page.evaluate(() => window.__hq3.pixelVariety());
   }
   ok(hq.markets.saudi_equities.state === 'not_configured' && hq.markets.us_options.state === 'not_configured', 'unconfigured feeds are shown as not configured');
 
+  // broker board in the lobby mirrors /api/hq brokers (incl. Abyan, paper only)
+  const board = await page.evaluate(() => window.__hq3.brokerBoard());
+  ok(JSON.stringify(board) === JSON.stringify(hq.brokers.map(b => b.key + ':' + b.status)), `lobby broker board == /api/hq brokers (${(board || []).join(' ')})`);
+  ok(hq.brokers.some(b => b.key === 'abyan' && b.status === 'paper_only'), 'Abyan shown as paper only');
+
   // review hall: five reviewers only for a recorded decision
   if (expectReview) {
     ok(hq.review && hq.review.seats.length === 5, 'a recorded review has five independent seats');

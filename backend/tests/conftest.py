@@ -61,3 +61,40 @@ def order(**kw) -> OrderRequest:
 
 def quote(inst=AAPL, bid=D("100.00"), ask=D("100.05"), ts=NOW, delayed=False) -> Quote:
     return Quote(inst, bid, ask, None, ts, "test", delayed)
+
+
+# ---- PostgreSQL run of the whole suite -------------------------------------------------------
+# With TITAN_TEST_DATABASE_URL set (CI job `pytest-postgres`), every CompanyRuntime store is a fresh
+# PostgreSQL schema instead of SQLite, so all runtime/API tests also prove the PostgreSQL backend.
+import os as _os  # noqa: E402
+
+_PG_URL = _os.environ.get("TITAN_TEST_DATABASE_URL")
+
+
+@pytest.fixture(autouse=True)
+def _postgres_backend(monkeypatch):
+    if not _PG_URL:
+        yield
+        return
+    import uuid
+
+    import psycopg
+
+    from titan.store import db as _db
+    from titan.store.pg import PgStore
+    made, names = [], {}
+
+    def open_pg(data_dir):
+        # same data dir -> same database (restart tests); ":memory:" -> always a fresh one
+        key = str(data_dir) if str(data_dir) != ":memory:" else uuid.uuid4().hex
+        names.setdefault(key, "t_" + uuid.uuid4().hex[:16])
+        s = PgStore(_PG_URL, schema=names[key])
+        made.append(s)
+        return s
+    monkeypatch.setattr(_db, "open_store", open_pg)
+    yield
+    for s in made:
+        s.close()
+    with psycopg.connect(_PG_URL, autocommit=True) as c:
+        for schema in set(names.values()):
+            c.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")

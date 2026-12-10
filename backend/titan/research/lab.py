@@ -21,7 +21,7 @@ from typing import Callable
 
 LAB_SCHEMA = """
 CREATE TABLE IF NOT EXISTS lab_dataset (
-  hash TEXT PRIMARY KEY, created TEXT, source TEXT, symbols TEXT, interval TEXT, start TEXT, end TEXT,
+  hash TEXT PRIMARY KEY, created TEXT, source TEXT, symbols TEXT, interval TEXT, start TEXT, "end" TEXT,
   bars INTEGER, gaps INTEGER, provenance TEXT, payload TEXT);
 CREATE TABLE IF NOT EXISTS lab_experiment (
   id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT, hypothesis TEXT, dataset_hash TEXT, code_hash TEXT,
@@ -574,7 +574,7 @@ def _missing(gen, data, p, lo, hi, cost, seed):
 # --------------------------------------------------------------- persistence
 
 def save_dataset(store, ds: dict) -> None:
-    store.exec("INSERT OR IGNORE INTO lab_dataset(hash,created,source,symbols,interval,start,end,bars,gaps,provenance,payload) "
+    store.exec("INSERT OR IGNORE INTO lab_dataset(hash,created,source,symbols,interval,start,\"end\",bars,gaps,provenance,payload) "
                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                (ds["hash"], datetime.now(timezone.utc).isoformat(timespec="seconds"), ds["source"], json.dumps(ds["symbols"]),
                 ds["interval"], ds["start"], ds["end"], ds["bars"], ds["gaps"], json.dumps(ds["provenance"]),
@@ -614,8 +614,8 @@ CATALOG_VERSION = "v2"   # v2: + vol_managed, st_reversal
 
 
 def ensure_schema(store) -> None:
-    store._c.executescript(LAB_SCHEMA)
-    cols = {r["name"] for r in store.q("PRAGMA table_info(lab_experiment)")}
+    store.executescript(LAB_SCHEMA)
+    cols = store.columns("lab_experiment")
     if "batch" not in cols:                       # databases created before batch manifests
         store.exec("ALTER TABLE lab_experiment ADD COLUMN batch TEXT")
 
@@ -633,7 +633,7 @@ def backfill_legacy_access(store) -> int:
     """Experiments recorded before the ledger existed: conservatively mark each dataset's
     whole range as seen, so those periods can never give a fresh confirmatory verdict."""
     n = 0
-    for row in store.q("SELECT DISTINCT e.dataset_hash h, d.symbols, d.interval, d.start, d.end FROM lab_experiment e "
+    for row in store.q("SELECT DISTINCT e.dataset_hash h, d.symbols, d.interval, d.start, d.\"end\" FROM lab_experiment e "
                        "JOIN lab_dataset d ON d.hash=e.dataset_hash WHERE e.verdict IN ('supported','not_supported') "
                        "AND NOT EXISTS (SELECT 1 FROM lab_holdout_access a WHERE a.dataset_hash=e.dataset_hash)"):
         store.exec("INSERT INTO lab_holdout_access(created,symbols,interval,seen_start,seen_end,hypothesis,batch,mode,"
@@ -688,7 +688,8 @@ def holdout_plan(store, ds: dict, batch: str, hkey: str | None = None, holdout_f
         exempt = None      # unplanned hypothesis / dataset: no batch exemption at all
     else:
         exempt = batch
-    rows = store.q("SELECT seen_end FROM lab_holdout_access WHERE batch<>? OR ? IS NULL", (exempt or "", exempt))
+    rows = (store.q("SELECT seen_end FROM lab_holdout_access") if exempt is None else
+            store.q("SELECT seen_end FROM lab_holdout_access WHERE batch<>?", (exempt,)))
     seen_dt = max((_ts(r["seen_end"]) for r in rows if r["seen_end"]), default=None)
     seen = seen_dt.isoformat() if seen_dt else None
     if hkey is not None and not in_manifest and not seen:

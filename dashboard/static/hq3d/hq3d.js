@@ -260,6 +260,10 @@ export function createHQ(host, opts) {
     const dir = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.6), new THREE.MeshBasicMaterial({ toneMapped: false }));
     dir.position.set(-5.2, y + 1.6, CORE.z0 - 0.06); dir.rotation.y = Math.PI; f.add(dir); S.directory = dir;
     const dstand = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.9, 0.08), M.metal); dstand.position.set(-5.2, y + 1.6, CORE.z0 - 0.01); f.add(dstand);
+    // broker board (right of the logo wall): status from /api/hq brokers (titan.adapters.registry)
+    const bb = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), new THREE.MeshBasicMaterial({ toneMapped: false }));
+    bb.position.set(5.4, y + 1.6, CORE.z0 - 0.06); bb.rotation.y = Math.PI; f.add(bb); S.brokerBoard = bb;
+    const bstand = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.9, 0.08), M.metal); bstand.position.set(5.4, y + 1.6, CORE.z0 - 0.01); f.add(bstand);
     // review hall (right, front)
     const hx0 = 6.5, hx1 = 19.4, hz0 = ZF + 0.4, hz1 = -1.6, hcx = (hx0 + hx1) / 2, hcz = (hz0 + hz1) / 2;
     const hb = new Batch();
@@ -419,6 +423,17 @@ export function createHQ(host, opts) {
     const hs = textCanvas([{ t: tr('hq3_hall'), size: 64, bold: true, color: '#f4ead8' }], 1400, 150, { bg: null, rtl });
     hallUI.sign.material.map?.dispose(); hallUI.sign.material.map = canvasTex(hs); hallUI.sign.material.needsUpdate = true;
   }
+  const BROKER_COL = { connected: '#2fbf71', testnet: '#2fbf71', paper_only: '#4f9bff', data_only: '#e7b43a',
+    not_configured: '#a58bf0', unavailable: '#8a96b0' };
+  function drawBrokers() {
+    const list = S.data?.brokers, rtl = S.lang === 'ar';
+    if (!S.brokerBoard || !list) return;
+    const lines = [{ t: tr('brokers'), size: 46, bold: true, color: '#f4ead8' }, { t: 'PAPER', size: 26, color: '#d8b45a' }];
+    for (const b of list) lines.push({ t: `● ${rtl ? b.ar : b.en} — ${tr('bk_' + b.status)}`, size: 30, color: BROKER_COL[b.status] || '#cfd8ea' });
+    const c = textCanvas(lines, 760, 760, { bg: '#0b1524', border: '#d8b45a', rtl, align: rtl ? 'right' : 'left', pad: 34 });
+    S.brokerBoard.material.map?.dispose(); S.brokerBoard.material.map = canvasTex(c); S.brokerBoard.material.needsUpdate = true;
+    S.brokerBoard.userData.keys = list.map(b => b.key + ':' + b.status);
+  }
   function drawHall() {
     const rv = S.data?.review, rtl = S.lang === 'ar';
     let lines;
@@ -454,7 +469,7 @@ export function createHQ(host, opts) {
       o.strip.material.color.setHex(look.color);
       drawWall(o, u, mk, look); drawSign(o, u);
     }
-    drawStatic(); drawHall(); syncFigures(); syncHall(); applyView(false, false);
+    drawStatic(); drawHall(); drawBrokers(); syncFigures(); syncHall(); applyView(false, false);
     S.needsRender = true;
   }
 
@@ -526,7 +541,7 @@ export function createHQ(host, opts) {
       const seat = o.seats[a.seat % o.seats.length];
       const clip = a.running ? 'sit_table_gestic_thoughtful' : 'sit_table_idle_neutral_01';
       const meta = { kind: 'agent', code, unit: a.unit, a };
-      if (S.figures.has(code)) { const h = S.figures.get(code); h.userData.meta = meta; Object.assign(h.userData, { code, a }); if (!h.userData.walking) playClip(h, clip); continue; }
+      if (S.figures.has(code)) { const h = S.figures.get(code); if (!h) continue;   /* still loading */ h.userData.meta = meta; Object.assign(h.userData, { code, a }); if (!h.userData.walking) playClip(h, clip); continue; }
       S.figures.set(code, null);
       const arrive = firstSync.done && !S.reduced;
       const start = arrive ? { x: o.cx > 0 ? 1.6 : -1.6, z: CORE.z0 - 0.6 } : seat;
@@ -661,6 +676,7 @@ export function createHQ(host, opts) {
     pixelVariety() { renderer.render(scene, camera); const t = document.createElement('canvas'); t.width = 64; t.height = 40;
       const g = t.getContext('2d'); g.drawImage(renderer.domElement, 0, 0, 64, 40); const d = g.getImageData(0, 0, 64, 40).data, set = new Set();
       for (let i = 0; i < d.length; i += 4) set.add((d[i] >> 4) + ',' + (d[i + 1] >> 4) + ',' + (d[i + 2] >> 4)); return set.size; },
+    brokerBoard() { return S.brokerBoard?.userData.keys || null; },
     officeStates() { return Object.fromEntries(Object.entries(offices).map(([k, o]) => [k, o.look && { state: o.look.state, light: o.look.light, floor: o.floor }])); },
     dispose() { S.disposed = true; stop(); ro.disconnect(); renderer.dispose(); renderer.domElement.remove(); },
   };
