@@ -93,9 +93,12 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
 
   // 3) HQ renders exactly the canonical units
   const org = await page.evaluate(async t => (await fetch('/api/org', { headers: { 'X-Titan-Token': t } })).json(), token);
+  // Set the persisted mode before entering HQ. Clicking the mode button while
+  // the 3D scene refreshes can detach #hqm2 and make Playwright time out.
+  await page.evaluate(() => localStorage.setItem('titan.hqmode', '2d'));
   await page.click('#nav button[data-tab="hq"]');
-  await page.click('#hqm2');                       // this spec covers the 2D fallback; hq3d.spec.js covers 3D
   await page.waitForSelector('#hq .office');
+  ok(await page.getAttribute('#hqm2', 'aria-pressed') === 'true', 'HQ starts in persisted 2D mode');
   const keys = await page.$$eval('#hq .office', es => es.map(e => e.dataset.k));
   ok(keys.length === org.units.length && JSON.stringify([...keys].sort()) === JSON.stringify(org.units.map(u => u.id).sort()), `HQ offices == canonical units (${keys.length})`);
   const live = await page.$$eval('#hq .office', es => es.map(e => e.querySelectorAll('.worker').length));
