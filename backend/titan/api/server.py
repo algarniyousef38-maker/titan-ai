@@ -379,6 +379,11 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
         f = rt.workforce.submit("research.run", use_cache=False, seed=rt.rng.randrange(1 << 30))
         return {"queued": True, "done": f.done()}
 
+    @app.get("/api/reports/markets", dependencies=[Depends(auth)])
+    def markets_report():
+        """Run the market desks now (US + Abyan feed, Saudi, quant, data engineering) on real data."""
+        return rt.market_desks_report()
+
     @app.get("/api/report", dependencies=[Depends(auth)])
     def report():
         return rt.store.get("last_exec_report") or rt.daily_report()
