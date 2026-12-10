@@ -16,6 +16,25 @@ import os
 import sys
 
 
+def collect(rt) -> dict:
+    """Build the dashboard report from the existing desks and crypto watchlist."""
+    from titan.market.feeds import FeedError
+    from titan.market.free import CRYPTO_WATCH
+
+    report = rt.market_desks_report()
+    rows, missing = [], []
+    for symbol in CRYPTO_WATCH:
+        if rt.free is None:
+            missing.append(symbol)
+            continue
+        try:
+            rows.append(rt.free.snapshot(symbol))
+        except FeedError:
+            missing.append(symbol)
+    report["crypto"] = {"rows": rows, "missing": missing}
+    return report
+
+
 def _pct(x):
     return "—" if x is None else f"{x:+.2%}"
 

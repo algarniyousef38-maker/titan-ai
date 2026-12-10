@@ -122,6 +122,7 @@ svg text{fill:var(--mute);font-size:10px}
 </main>
 <div class="drawer" id="drawer"><div class="in" id="drawerIn"></div></div>
 
+<script src="/static/ceo-panel.js"></script>
 <script>
 "use strict";
 const T={
@@ -231,7 +232,7 @@ $("#loginBtn").onclick=async()=>{const tk=$("#tok").value.trim();$("#tok").value
  try{const r=await fetch("/api/login",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:tk})});
   if(!r.ok){$("#loginErr").textContent=r.status===429?"✗ 5 min":"✗";return}
   AUTHED=true;$("#loginErr").textContent="";$("#login").classList.add("hide");$("#app").classList.remove("hide");load()}catch(e){$("#loginErr").textContent="✗"}};
-function showLogin(){$("#login").classList.remove("hide");$("#app").classList.add("hide")}
+function showLogin(){ceoPanel=null;$("#login").classList.remove("hide");$("#app").classList.add("hide")}
 $("#drawer").onclick=e=>{if(e.target.id==="drawer")$("#drawer").classList.remove("open")};
 
 $("#killBtn").onclick=async()=>{
@@ -241,6 +242,7 @@ $("#killBtn").onclick=async()=>{
  await api("/api/kill",{method:"POST",body:JSON.stringify({reason:"owner pressed emergency stop",flatten:fl})}); load()};
 
 async function load(){
+ if(!AUTHED)return;
  try{
   D.ov=await api("/api/overview");
   if(TAB==="hq"&&HQM==="3d"){[D.org,D.hq]=await Promise.all([api("/api/org"),api("/api/hq")])}
@@ -249,7 +251,7 @@ async function load(){
    perms:["/api/permissions","pm"],cmds:["/api/runner","rn"]}[TAB];
   if(TAB==="overview"){[D.eq,D.dept,D.rep,D.pos]=await Promise.all([api("/api/equity"),api("/api/departments"),api("/api/report"),api("/api/positions")])}
   else if(need&&!(TAB==="hq"&&HQM==="3d")) D[need[1]]=await api(need[0]);
-  if(TAB==="perms") D.dept=await api("/api/departments");
+  if(TAB==="perms"||(TAB==="cmds"&&!D.dept)) D.dept=await api("/api/departments");
   render();
  }catch(e){if(e.message!=="401")console.error(e)}
 }
@@ -269,6 +271,7 @@ function spark(rows){if(!rows||rows.length<2)return `<p class="sub">${t("none")}
 
 function render(){header();const a=$("#app");if(!D.ov){return}
  const o=D.ov,r=o.risk,ag=o.agents;let h=`<p class="note">${t("paper_note")}</p>`;
+ if(TAB==="overview"||TAB==="cmds") h+='<div id="ceoSlot"></div>';
  if(TAB==="overview"){
   h+=`<div class="grid g4">
   <div class="card"><h3>${t("registered")}</h3><div class="big">${num(ag.registered,0)}</div><div class="sub">20 ${L==="ar"?"إدارة":"departments"}</div></div>
@@ -389,7 +392,10 @@ function render(){header();const a=$("#app");if(!D.ov){return}
   <div class="grid g2" style="margin-top:12px"><div class="card"><h3>${t("agents")}</h3><table>${Object.entries(agents).map(([n,a])=>`<tr><td class="mono">${esc(n)}</td><td>${a.n}</td><td>${ftime(a.last)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>
   <div class="card"><h3>${t("events")}</h3><table>${(x.events||[]).slice().reverse().slice(0,25).map(e=>`<tr><td>${ftime(e.ts)}</td><td class="mono">${esc(e.key)}</td><td class="${e.level==="error"?"neg":e.level==="warn"?"warn":""}">${esc(e.msg)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div></div>
   <div class="card" style="margin-top:12px"><h3>${t("logtail")}</h3><pre class="mono" style="white-space:pre-wrap;margin:0;font-size:12px;direction:ltr">${esc((x.log_tail||[]).join("\n"))}</pre></div>`}}
+ const ceoFocus=ceoPanel?.contains(document.activeElement)?document.activeElement:null;
  a.innerHTML=h;
+ mountCEOPanel();
+ if(ceoFocus?.isConnected) ceoFocus.focus({preventScroll:true});
  if(keep3&&TAB==="hq"&&HQM==="3d"){const sl=$("#hq3slot");if(sl){sl.appendChild(HQ3.host);HQ3.host.focus({preventScroll:true})}}
  a.querySelectorAll(".dept").forEach(el=>el.onclick=()=>openDept(el.dataset.k));
  if(TAB==="hq"){wireHQMode();HQM==="3d"?wireHQ3():wireHQ()}else if(HQ3.api)HQ3.api.stop();
