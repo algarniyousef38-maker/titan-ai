@@ -226,3 +226,76 @@ def test_pg_store_reconnects_after_outage(pg_schema):
     s.put("kill_switch", {"on": True})                                         # next call reconnects
     assert s.get("kill_switch") == {"on": True}
     s.close()
+
+
+# ---- forwarded-header trust boundary (review comment 7587134089) ------------------------------
+def _lockout_client(trusted=None):
+    from fastapi.testclient import TestClient
+    from titan.api.server import create_app
+    from titan.company.runtime import CompanyRuntime
+    rt = CompanyRuntime(":memory:")
+    return rt, TestClient(create_app(rt, start_loop=False, cloud=True, trusted_proxies=trusted))
+
+
+def test_forged_xff_cannot_evade_lockout_without_trusted_proxies():
+    rt, c = _lockout_client()
+    for i in range(10):
+        r = c.post("/api/login", json={"token": "bad"}, headers={"X-Forwarded-For": f"203.0.113.{i}"})
+        assert r.status_code == 401
+    r = c.post("/api/login", json={"token": rt.owner_token}, headers={"X-Forwarded-For": "198.51.100.77"})
+    assert r.status_code == 429                                              # rotated XFF is ignored
+
+
+def test_forged_xff_from_untrusted_peer_is_ignored():
+    rt, c = _lockout_client(trusted=["10.9.8.7"])                             # the test client is not that proxy
+    for i in range(10):
+        c.post("/api/login", json={"token": "bad"}, headers={"X-Forwarded-For": f"203.0.113.{i}"})
+    assert c.post("/api/login", json={"token": rt.owner_token},
+                  headers={"X-Forwarded-For": "198.51.100.77"}).status_code == 429
+
+
+def test_trusted_proxy_xff_gives_per_client_lockout_and_global_cap():
+    rt, c = _lockout_client(trusted=["testclient"])                           # peer = the trusted proxy
+    for _ in range(10):
+        c.post("/api/login", json={"token": "bad"}, headers={"X-Forwarded-For": "203.0.113.1"})
+    assert c.post("/api/login", json={"token": rt.owner_token},
+                  headers={"X-Forwarded-For": "203.0.113.1"}).status_code == 429
+    assert c.post("/api/login", json={"token": rt.owner_token},
+                  headers={"X-Forwarded-For": "203.0.113.2"}).status_code == 200   # other client unaffected
+    for i in range(100):                                                      # many IPs: global cap still bites
+        c.post("/api/login", json={"token": "bad"}, headers={"X-Forwarded-For": f"198.51.{i // 9}.{i % 9 + 1}"})
+    assert c.post("/api/login", json={"token": rt.owner_token},
+                  headers={"X-Forwarded-For": "192.0.2.200"}).status_code == 429
+
+
+def test_trusted_proxies_config_is_validated():
+    from titan.__main__ import cloud_preflight, trusted_proxies
+    ok = {"TITAN_ALLOWED_HOSTS": "titan.example.com", "TITAN_SECRET_OWNER_TOKEN": "x" * 32}
+    assert trusted_proxies({}) == [] and cloud_preflight(ok) is None
+    assert trusted_proxies({"TITAN_TRUSTED_PROXIES": "172.30.0.10, 10.0.0.0/16"}) == ["172.30.0.10", "10.0.0.0/16"]
+    for bad in ("*", "0.0.0.0/0", "::/0", "1.0.0.0/4", "proxy.example.com"):
+        assert cloud_preflight({**ok, "TITAN_TRUSTED_PROXIES": bad}), bad
+
+
+def test_main_never_lets_uvicorn_trust_forwarded_headers():
+    import inspect
+
+    import titan.__main__ as m
+    src = inspect.getsource(m.main)
+    assert "proxy_headers=False" in src and 'forwarded_allow_ips="*"' not in src
+
+
+def test_deployment_files_trust_only_caddy():
+    import pathlib
+
+    yaml = pytest.importorskip("yaml")
+    root = pathlib.Path(__file__).resolve().parents[2]
+    comp = yaml.safe_load((root / "docker-compose.yml").read_text())
+    caddy_ip = comp["services"]["caddy"]["networks"]["default"]["ipv4_address"]
+    app = comp["services"]["app"]
+    assert app["environment"]["TITAN_TRUSTED_PROXIES"] == caddy_ip
+    assert all(str(p).startswith("${TITAN_PUBLISH:-127.0.0.1:") for p in app["ports"])   # not public by default
+    assert "ports" not in comp["services"]["postgres"] and "ports" not in comp["services"]["redis"]
+    render = yaml.safe_load((root / "render.yaml").read_text())
+    keys = {e["key"] for s in render["services"] for e in s.get("envVars", [])}
+    assert "TITAN_TRUSTED_PROXIES" not in keys                                # Render: socket peer only

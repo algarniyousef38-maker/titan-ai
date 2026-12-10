@@ -14,6 +14,29 @@ import sys
 MIN_TOKEN_LEN = 32
 
 
+def trusted_proxies(env) -> list[str]:
+    """IPs/CIDRs of reverse proxies allowed to set X-Forwarded-For (TITAN_TRUSTED_PROXIES).
+    Empty (default) = forwarded headers are ignored and the socket peer is the client.
+    Wildcards and catch-all networks are refused: they would let any client spoof its IP
+    and dodge the per-IP login lockout."""
+    import ipaddress
+    out = []
+    for raw in env.get("TITAN_TRUSTED_PROXIES", "").split(","):
+        h = raw.strip()
+        if not h:
+            continue
+        if h == "*":
+            raise ValueError("TITAN_TRUSTED_PROXIES must not be '*'")
+        try:
+            net = ipaddress.ip_network(h, strict=False)
+        except ValueError:
+            raise ValueError(f"TITAN_TRUSTED_PROXIES entry is not an IP or CIDR: {h!r}") from None
+        if net.prefixlen < (8 if net.version == 4 else 32):
+            raise ValueError(f"TITAN_TRUSTED_PROXIES network too broad: {h}")
+        out.append(h)
+    return out
+
+
 def cloud_preflight(env) -> str | None:
     """Reasons cloud mode must not start, or None. Kept pure for tests."""
     hosts = [h.strip() for h in env.get("TITAN_ALLOWED_HOSTS", "").split(",") if h.strip()]
@@ -24,6 +47,10 @@ def cloud_preflight(env) -> str | None:
     tok = env.get("TITAN_SECRET_OWNER_TOKEN", "")
     if len(tok) < MIN_TOKEN_LEN:
         return f"TITAN_SECRET_OWNER_TOKEN must be set (>= {MIN_TOKEN_LEN} random characters)"
+    try:
+        trusted_proxies(env)
+    except ValueError as e:
+        return str(e)
     if env.get("TITAN_LIVE_TRADING") not in (None, "", "0", "false", "False"):
         return "live trading cannot be enabled by configuration (paper only until the owner approves on his PC)"
     return None
@@ -81,8 +108,10 @@ def main(argv=None):
         print(f" Owner token:    {rt.owner_token}")
     print(f" Agents registered: {rt.workforce.stats()['registered']:,}")
     print("=" * 60, flush=True)
-    uvicorn.run(create_app(rt, every_s=a.every, cloud=a.cloud), host=a.host, port=a.port, log_level="warning",
-                proxy_headers=a.cloud, forwarded_allow_ips="*" if a.cloud else None)
+    proxies = trusted_proxies(os.environ) if a.cloud else []
+    # Forwarded headers are handled inside the app (only from TITAN_TRUSTED_PROXIES), never by uvicorn.
+    uvicorn.run(create_app(rt, every_s=a.every, cloud=a.cloud, trusted_proxies=proxies), host=a.host, port=a.port,
+                log_level="warning", proxy_headers=False)
     return 0
 
 

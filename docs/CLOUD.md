@@ -21,7 +21,12 @@ Unchanged caps: 5,000 SAR planning capital, US options ≤ 100 SAR (long, limit)
   (`Secure` in cloud mode, 12 h). The token is never stored in the browser.
 - Cookie-authenticated writes (`/api/kill`, `/api/cycle`, `/api/research/run`, logout) also need the
   `X-Titan-CSRF` header; cross-site pages cannot send it, and foreign `Origin`s are refused.
-- 10 failed attempts per IP → 5-minute lockout (real client IP via proxy headers in cloud mode).
+- 10 failed attempts per client IP, and 100 across all clients, → 5-minute lockout.
+- The client IP is the socket peer. `X-Forwarded-For` is honoured **only** from proxies listed in
+  `TITAN_TRUSTED_PROXIES` (IPs/CIDRs; `*` and catch-all networks are refused at startup), so a client
+  cannot rotate a forged header to dodge the lockout. docker-compose pins Caddy to 172.30.0.10 and
+  trusts only that address. On Render it is left unset: every request then comes from Render's proxy,
+  so the per-IP limit acts as one shared limit (safe, but an attacker can lock the owner out for 5 min).
 - Releasing the kill switch needs the owner token re-entered, even with a valid session.
 - No endpoint enables live trading, changes risk caps or moves funds (asserted in tests).
 

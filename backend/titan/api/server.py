@@ -35,7 +35,9 @@ STATIC_TYPES = {".js": "text/javascript", ".glb": "model/gltf-binary", ".json": 
 
 SESSION_COOKIE = "titan_session"
 SESSION_TTL_S = 12 * 3600
-MAX_FAILS, LOCKOUT_S = 10, 300
+MAX_FAILS, LOCKOUT_S = 10, 300          # per client IP
+MAX_GLOBAL_FAILS = 100                   # all clients together, same window
+GLOBAL_KEY = "*all*"
 
 
 class TokenBody(BaseModel):
@@ -48,7 +50,7 @@ class KillBody(BaseModel):
 
 
 def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, cloud: bool = False,
-               session_store=None) -> FastAPI:
+               session_store=None, trusted_proxies: list[str] | None = None) -> FastAPI:
     stop = threading.Event()
 
     @asynccontextmanager
@@ -60,6 +62,11 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
         rt.workforce.shutdown()
 
     app = FastAPI(title="TITAN CAPITAL AI", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    if trusted_proxies:
+        # X-Forwarded-For is honoured ONLY when the socket peer is one of these proxies; from anyone
+        # else it is ignored, so a client cannot pick the IP its login lockout is counted against.
+        from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=list(trusted_proxies))
     extra = [h.strip().lower() for h in os.environ.get("TITAN_ALLOWED_HOSTS", "").split(",") if h.strip()]
     allowed_hosts = {"127.0.0.1", "localhost", "[::1]", "testserver", *extra}
 
@@ -101,10 +108,12 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
 
     def _check_token(request: Request, token: str) -> None:
         ip = _ip(request)
-        if _guarded(sessions.failures, ip, LOCKOUT_S) >= MAX_FAILS:
+        if (_guarded(sessions.failures, ip, LOCKOUT_S) >= MAX_FAILS
+                or _guarded(sessions.failures, GLOBAL_KEY, LOCKOUT_S) >= MAX_GLOBAL_FAILS):
             raise HTTPException(429, "too many failed attempts; wait 5 minutes")
         if not rt.verify_owner(token):
             _guarded(sessions.fail, ip, LOCKOUT_S)
+            _guarded(sessions.fail, GLOBAL_KEY, LOCKOUT_S)   # caps guessing even across many source IPs
             raise HTTPException(401, "owner token required")
 
     def _session_ok(sid: str | None) -> bool:
