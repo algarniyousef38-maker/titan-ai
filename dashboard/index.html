@@ -242,6 +242,7 @@ $("#killBtn").onclick=async()=>{
  await api("/api/kill",{method:"POST",body:JSON.stringify({reason:"owner pressed emergency stop",flatten:fl})}); load()};
 
 async function load(){
+ if(!AUTHED)return;
  try{
   D.ov=await api("/api/overview");
   if(TAB==="hq"&&HQM==="3d"){[D.org,D.hq]=await Promise.all([api("/api/org"),api("/api/hq")])}

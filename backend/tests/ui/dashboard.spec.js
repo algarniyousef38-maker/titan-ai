@@ -27,6 +27,22 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   await page.reload();
   ok(await page.evaluate(() => document.documentElement.lang) === 'ar', 'malformed preference falls back to Arabic');
 
+  const readsBeforeLogin = await page.evaluate(() => {
+    const originalFetch = window.fetch;
+    let reads = 0;
+    window.fetch = (...args) => {
+      reads++;
+      return originalFetch(...args);
+    };
+    try {
+      document.querySelector('#nav button[data-tab="overview"]').click();
+      return reads;
+    } finally {
+      window.fetch = originalFetch;
+    }
+  });
+  ok(readsBeforeLogin === 0, 'navigation waits for an authenticated owner session');
+
   // login
   await page.fill('#tok', token);
   await page.click('#loginBtn');
