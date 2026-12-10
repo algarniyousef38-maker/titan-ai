@@ -163,6 +163,30 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
     def index():
         return FileResponse(DASH)
 
+    @app.get("/terminal", include_in_schema=False)
+    def research_terminal():
+        return FileResponse(DASH.with_name("terminal.html"))
+
+    @app.get("/api/research/chart", dependencies=[Depends(auth)])
+    def research_chart(symbol: str, period: str = "5d", interval: str = "5m"):
+        """Delayed monitoring-only OHLCV; provider timestamps and errors preserved."""
+        import re
+        from titan.market.free import FreeMarketDataProvider
+        from titan.market.feeds import FeedError
+        if not re.fullmatch(r"[A-Za-z0-9.^=-]{1,24}", symbol):
+            raise HTTPException(422, "invalid symbol")
+        if (period, interval) not in {("1d", "1m"), ("5d", "5m"), ("1mo", "1h"), ("3mo", "1d")}:
+            raise HTTPException(422, "unsupported timeframe")
+        try:
+            bars = FreeMarketDataProvider().bars(symbol, period=period, interval=interval)
+        except (FeedError, ImportError, ValueError) as exc:
+            raise HTTPException(503, f"market data unavailable: {str(exc)[:120]}") from None
+        return {"symbol": symbol, "source": "yfinance-delayed", "delayed": True,
+                "execution_allowed": False, "bars": [
+                    {"ts": b.ts.isoformat(), "open": float(b.open), "high": float(b.high),
+                     "low": float(b.low), "close": float(b.close), "volume": float(b.volume)}
+                    for b in bars[-300:]]}
+
     @app.get("/commands", include_in_schema=False)
     def commands_page():
         return FileResponse(CMDS)
