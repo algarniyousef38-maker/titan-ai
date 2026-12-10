@@ -83,7 +83,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   const rep = await page.textContent('#repCard');
   ok(rep.includes('2222.SR') && rep.includes('مكتب الأسهم السعودية') && rep.includes('ok · 5/5'), 'Saudi desk report shows 5/5 symbols');
   await page.click('#repUnits button[data-u="data_quality"]');
-  await page.waitForFunction(() => (document.querySelector('#repCard')?.textContent || '').includes('BTC-USD'));
+  await page.waitForSelector('#repCard td:has-text("BTC-USD")');   // no waitForFunction: the page CSP forbids eval
   ok((await page.textContent('#repCard')).includes('^TASI.SR'), 'data quality report lists TASI');
   await page.screenshot({ path: shots + '/reports_ar.png' });
 
