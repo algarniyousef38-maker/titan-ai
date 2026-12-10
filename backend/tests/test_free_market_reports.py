@@ -259,3 +259,12 @@ def test_saudi_eid_closure_is_not_a_feed_gap():
     b = series("2222.SR", 260)
     eid = b[:100] + b[104:]                     # ~7 calendar days closed (Eid)
     assert not any("gaps" in i for i in quality("2222.SR", eid)["issues"])
+
+
+def test_tasi_single_bar_is_shown_without_inventing_a_change():
+    def hist(symbol, period):
+        return series(symbol)[-1:] if symbol == SAUDI_INDEX else series(symbol)
+    rep = Reporter(MarketData(FreeMarketDataProvider(history_fn=hist), env={}), env={}).run("saudi_data")
+    i = rep["index"]
+    assert i["price"] > 0 and i["change_pct"] is None and "latest bar only" in i["note"]
+    assert "تاسي" in rep["summary_ar"] and "غير متاح" in rep["summary_ar"]

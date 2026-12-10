@@ -268,10 +268,30 @@ class Reporter:
         data, errs = self.fetch(syms)
         st = cal.status("saudi_equities")
         idx = metrics(data[SAUDI_INDEX]) if SAUDI_INDEX in data else None
+        if idx is None:
+            # Yahoo currently keeps only the latest TASI bar (no history): show that bar as it is,
+            # with change vs the previous close left unavailable rather than guessed.
+            try:
+                one = self.md.free.history(SAUDI_INDEX, "1mo")
+            except FeedError:
+                one = []
+            if one:
+                b = one[-1]
+                idx = {"price": _r(b.close), "open": _r(b.open), "high": _r(b.high), "low": _r(b.low),
+                       "volume": _r(b.volume, 0), "bar_date": b.ts.date().isoformat(), "bars": len(one),
+                       "change_pct": None, "change_vs_open_pct": _r(b.close / b.open - 1, 5) if b.open else None,
+                       "rsi14": None, "vol_annual": None, "max_drawdown": None,
+                       "note": "latest bar only; the free source has no TASI history (change vs previous close unavailable)"}
         cover = [{"symbol": s, "last_bar": data[s][-1].ts.date().isoformat(), "bars": len(data[s]),
                   "source": self.md.used.get(s)} for s in syms if s in data]
         n_ok = sum(1 for s in SAUDI_STOCKS if s in data)
-        if not idx and n_ok:
+        if idx and idx.get("note") and n_ok:
+            breadth = sum(1 for s in SAUDI_STOCKS if s in data and data[s][-1].close > data[s][-2].close)
+            s_ar = (f"تاسي {idx['price']:.2f} (آخر شمعة {idx['bar_date']}، من الافتتاح {pct(idx['change_vs_open_pct'])}؛ "
+                    f"التغير عن الإغلاق السابق {NA} لعدم توفر تاريخ المؤشر في المصدر المجاني). "
+                    f"اتساع السوق (العينة): {breadth}/{n_ok} مرتفعة. تداول {'مفتوح' if st['open'] else 'مغلق'} الآن.")
+            s_en = f"TASI {idx['price']:.2f} (latest bar only)"
+        elif not idx and n_ok:
             breadth = sum(1 for s in SAUDI_STOCKS if s in data and data[s][-1].close > data[s][-2].close)
             s_ar = (f"مؤشر تاسي {NA} من المصدر الحالي. اتساع السوق (العينة): {breadth}/{n_ok} مرتفعة. "
                     f"تداول {'مفتوح' if st['open'] else 'مغلق'} الآن.")
