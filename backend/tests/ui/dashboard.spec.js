@@ -33,6 +33,39 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   await page.waitForSelector('#nav button[data-tab="hq"]');
   ok((await page.textContent('#nav button[data-tab="hq"]')).includes('المقر'), 'Arabic nav label');
 
+  await page.route('**/api/ceo/ask', async route => {
+    const request = route.request();
+    ok(request.postDataJSON().question === 'أرسل تقرير الأسهم', 'CEO gets Arabic question');
+    ok(request.postDataJSON().department === 'saudi_equities', 'CEO gets selected department');
+    ok(request.headers()['x-titan-csrf'] === '1', 'CEO sends session CSRF header');
+    await route.fulfill({ json: { reply: '<img src=x>ملخص تنفيذي', departments: [
+      { key: 'saudi_equities', name: 'الأسهم السعودية', text: 'أرامكو 31.5' }
+    ] } });
+  });
+  await page.waitForSelector('#ceoQuestion');
+  ok(await page.locator('#ceoDepartment option').count() === 21, 'CEO targets all canonical departments');
+  await page.selectOption('#ceoDepartment', 'saudi_equities');
+  await page.fill('#ceoQuestion', 'أرسل تقرير الأسهم');
+  await page.click('#ceoForm button');
+  await page.waitForSelector('#ceoReplies article');
+  ok((await page.innerText('#ceoReplies')).includes('أرامكو 31.5'), 'department report is rendered');
+  ok(await page.locator('#ceoReplies img').count() === 0, 'model markup is displayed as text');
+  await page.click('#nav button[data-tab="cmds"]');
+  await page.waitForSelector('#ceoReplies article');
+  ok((await page.innerText('#ceoReplies')).includes('ملخص تنفيذي'), 'same conversation is shown on Commands');
+  await page.route('**/api/reports/markets', route => route.fulfill({ json: {
+    ts: '2026-12-10T10:00:00Z', sources: { abyan_paper_quotes: 'yfinance-delayed' }, desks: {
+      saudi_equities: { data: { rows: [{ symbol: '2222.SR', price: 31.5 }] } },
+      us_equities: { data: { rows: [{ symbol: 'SPY', price: 600 }, { symbol: 'NVDA', price: 160 }] } },
+      quant: { status: 'ok', data: { SPY: { ann_vol: 0.2 } } }
+    }, crypto: { rows: [{ symbol: 'BTC-USD', price: 90000 }] }
+  } }));
+  await page.click('#liveMarkets');
+  await page.waitForSelector('#liveMarketsReport table');
+  ok(await page.locator('#liveMarketsReport table').count() === 4, 'one-click report renders four market tables');
+  const markets = await page.innerText('#liveMarketsReport');
+  ok(['2222.SR', 'SPY', 'NVDA', 'BTC-USD'].every(symbol => markets.includes(symbol)), 'prices from every market are shown');
+
   // 2) explicit English choice persists across reload; Arabic switch back works and persists
   await page.click('#langEn');
   ok(await page.evaluate(() => document.documentElement.dir) === 'ltr', 'switch to English -> LTR');

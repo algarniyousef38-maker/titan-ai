@@ -150,7 +150,71 @@ def test_markets_report_api_requires_owner_and_returns_desks(rt):
     r = c.get("/api/reports/markets", headers={"X-Titan-Token": rt.owner_token})
     assert r.status_code == 200
     body = r.json()
+    assert {row["symbol"] for row in body["crypto"]["rows"]} == {"BTC-USD", "ETH-USD"}
     assert body["sources"]["saudi_equities"] == "yfinance-delayed"
     assert all(d["status"] == "ok" for d in body["desks"].values())
     hq = c.get("/api/hq", headers={"X-Titan-Token": rt.owner_token}).json()["markets"]
     assert hq["saudi_equities"]["feed"] == "delayed_eod"
+
+
+def test_ceo_uses_owner_session_and_grounded_market_context(rt, monkeypatch):
+    import io
+    import json
+
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from titan.api.server import create_app
+    from titan.llm import ceo
+
+    c = TestClient(create_app(rt, start_loop=False))
+    question = {"question": "لخّص أداء الأسهم السعودية", "department": "saudi_equities"}
+    assert c.post("/api/ceo/ask", json=question).status_code == 401
+    assert c.post("/api/login", json={"token": rt.owner_token}).status_code == 200
+    assert c.post("/api/ceo/ask", json=question).status_code == 403
+    headers = {"X-Titan-CSRF": "1"}
+    assert c.post("/api/ceo/ask", json={"question": "  "}, headers=headers).status_code == 422
+    for env in ("TITAN_SECRET_OPENAI_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(env, raising=False)
+    assert c.post("/api/ceo/ask", json=question, headers=headers).status_code == 503
+
+    def fake_openai(request, timeout):
+        assert request.full_url == "https://api.openai.com/v1/chat/completions"
+        assert request.get_header("Authorization") == "Bearer test-openai"
+        payload = json.loads(request.data)
+        assert payload["store"] is False
+        context = json.loads(payload["messages"][-1]["content"])
+        assert context["question"] == question["question"]
+        assert context["requested_department"] == question["department"]
+        assert len(context["department_directory"]) == 20
+        assert context["department_directory"]["saudi_equities"]["activity"]["tasks"] >= 1
+        report = context["market_report"]
+        assert report["desks"]["saudi_equities"]["data"]["rows"][0]["price"] == 31.5
+        assert report["crypto"]["rows"][0]["symbol"] == "BTC-USD"
+        assert report["sources"]["abyan_paper_quotes"] == "yfinance-delayed"
+        assert rt.owner_token not in request.data.decode("utf-8")
+        reply = {"reply": "ملخص تنفيذي", "departments": [
+            {"key": "saudi_equities", "text": "أرامكو 31.5"},
+            {"key": "unregistered", "text": "discard"},
+        ]}
+        return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
+            "message": {"content": json.dumps(reply)}}]}).encode())
+
+    monkeypatch.setenv("TITAN_SECRET_OPENAI_API_KEY", "test-openai")
+    monkeypatch.setattr(ceo, "urlopen", fake_openai)
+    response = c.post("/api/ceo/ask", json=question, headers=headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["reply"] == "ملخص تنفيذي" and body["report_ts"]
+    assert [d["key"] for d in body["departments"]] == ["saudi_equities"]
+
+    def offline(*args, **kwargs):
+        raise TimeoutError("provider diagnostics")
+
+    monkeypatch.delenv("TITAN_SECRET_OPENAI_API_KEY")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-openai")
+    assert c.post("/api/ceo/ask", json=question, headers=headers).status_code == 200
+    monkeypatch.setattr(ceo, "urlopen", offline)
+    response = c.post("/api/ceo/ask", json=question, headers=headers)
+    assert response.status_code == 502
+    assert "provider diagnostics" not in response.text
