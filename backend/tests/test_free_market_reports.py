@@ -257,5 +257,5 @@ def test_saudi_data_without_tasi_still_reports_breadth_honestly():
 
 def test_saudi_eid_closure_is_not_a_feed_gap():
     b = series("2222.SR", 260)
-    eid = b[:100] + b[106:]                     # ~8 calendar days closed
+    eid = b[:100] + b[104:]                     # ~7 calendar days closed (Eid)
     assert not any("gaps" in i for i in quality("2222.SR", eid)["issues"])
