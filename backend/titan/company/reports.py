@@ -145,7 +145,7 @@ def quality(symbol: str, bars) -> dict:
     stale_after = 3 if mk == "crypto" else 5          # weekends + one holiday
     if age_d > stale_after:
         issues.append(f"stale: last bar {age_d:.1f} days old")
-    max_gap = 2 if mk == "crypto" else 5
+    max_gap = 2 if mk == "crypto" else 10 if mk == "saudi" else 5     # Tadawul closes ~1 week for each Eid
     gaps = [(a.ts.date().isoformat(), b.ts.date().isoformat()) for a, b in zip(bars, bars[1:])
             if (b.ts - a.ts).days > max_gap]
     if gaps:
@@ -270,7 +270,13 @@ class Reporter:
         idx = metrics(data[SAUDI_INDEX]) if SAUDI_INDEX in data else None
         cover = [{"symbol": s, "last_bar": data[s][-1].ts.date().isoformat(), "bars": len(data[s]),
                   "source": self.md.used.get(s)} for s in syms if s in data]
-        if idx:
+        n_ok = sum(1 for s in SAUDI_STOCKS if s in data)
+        if not idx and n_ok:
+            breadth = sum(1 for s in SAUDI_STOCKS if s in data and data[s][-1].close > data[s][-2].close)
+            s_ar = (f"مؤشر تاسي {NA} من المصدر الحالي. اتساع السوق (العينة): {breadth}/{n_ok} مرتفعة. "
+                    f"تداول {'مفتوح' if st['open'] else 'مغلق'} الآن.")
+            s_en = f"TASI not available; breadth {breadth}/{n_ok} up"
+        elif idx:
             breadth = sum(1 for s in SAUDI_STOCKS if s in data and data[s][-1].close > data[s][-2].close)
             s_ar = (f"تاسي {idx['price']:.2f} ({self._pct(idx['change_pct'])})، RSI {idx['rsi14'] or 0:.0f}، "
                     f"تقلب سنوي {self._pct(idx['vol_annual'])[1:]}. اتساع السوق (العينة): {breadth}/"

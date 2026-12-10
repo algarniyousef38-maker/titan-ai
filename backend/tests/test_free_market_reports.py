@@ -247,3 +247,15 @@ def test_monitors_block_honestly_when_offline():
     rt = CompanyRuntime(":memory:")
     s = rt.workforce.run("saudi.monitor", use_cache=False)
     assert s.status == "blocked" and "no Saudi source returned data" in s.summary
+
+
+def test_saudi_data_without_tasi_still_reports_breadth_honestly():
+    rep = reporter(fail={SAUDI_INDEX}).run("saudi_data")
+    assert rep["status"] == "partial" and rep["index"] is None and SAUDI_INDEX in rep["errors"]
+    assert "تاسي غير متاح" in rep["summary_ar"] and "اتساع السوق" in rep["summary_ar"]
+
+
+def test_saudi_eid_closure_is_not_a_feed_gap():
+    b = series("2222.SR", 260)
+    eid = b[:100] + b[106:]                     # ~8 calendar days closed
+    assert not any("gaps" in i for i in quality("2222.SR", eid)["issues"])

@@ -28,3 +28,15 @@ jobs:
       - name: JSON (abridged)
         if: always()
         run: python -m titan.company.reports quant saudi_data --json | head -c 6000
+      - name: Probe TASI index symbol (diagnostic)
+        if: always()
+        run: |
+          python - <<'PY'
+          import yfinance as yf
+          for s in ("^TASI.SR", "^TASI"):
+              try:
+                  df = yf.Ticker(s).history(period="1mo", interval="1d")
+                  print(s, len(df), df.tail(3).to_string() if len(df) else "")
+              except Exception as e:
+                  print(s, type(e).__name__, str(e)[:200])
+          PY

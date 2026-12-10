@@ -45,17 +45,37 @@ def _num(x) -> float | None:
     return f if math.isfinite(f) else None
 
 
+_YF_LOCK = threading.Lock()
+
+
+class _nolock:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
 def _yf_history(symbol: str, period: str) -> list[Bar]:
     """Daily bars from yfinance. Imported lazily so the core still runs without it."""
     try:
         import yfinance as yf
     except ImportError as e:  # pragma: no cover - dependency is declared in pyproject
         raise FeedError("yfinance is not installed (pip install -e backend)") from e
-    try:
-        df = yf.Ticker(symbol).history(period=period, interval="1d", auto_adjust=False, actions=False,
-                                       raise_errors=True, timeout=15)
-    except Exception as e:  # noqa: BLE001 - yfinance raises many types; report, never guess
-        raise FeedError(f"{symbol}: {type(e).__name__}: {str(e)[:160]}") from e
+    df, err = None, None
+    for attempt in range(3):
+        try:
+            with _YF_LOCK if attempt else _nolock():   # retries run serialised (yfinance's sqlite tz cache)
+                df = yf.Ticker(symbol).history(period=period, interval="1d", auto_adjust=False, actions=False,
+                                               raise_errors=True, timeout=15)
+            break
+        except Exception as e:  # noqa: BLE001 - yfinance raises many types; report, never guess
+            err = e
+            if "locked" not in str(e) and "Rate" not in type(e).__name__:
+                break
+            time.sleep(0.5 * (attempt + 1))
+    if df is None:
+        raise FeedError(f"{symbol}: {type(err).__name__}: {str(err)[:160]}") from err
     if df is None or df.empty:
         raise FeedError(f"{symbol}: no data returned")
     out = []
