@@ -27,8 +27,13 @@ class CEOAnswer(BaseModel):
 def answer(key: str, question: str, department: str | None, report: dict, stats: list[dict]) -> dict:
     directory = {d.key: {"name": d.ar, "mission": d.mission_ar} for d in DEPARTMENTS}
     for row in stats:
-        directory[row["key"]]["activity"] = {k: row[k] for k in
-                                             ("tasks", "errors", "active_now", "last_status", "last_ts")}
+        directory[row["key"]]["activity"] = {
+            "tasks": int(row["tasks"]),
+            "errors": int(row["errors"]),
+            "active_now": row["active_now"],
+            "last_status": row["last_status"],
+            "last_ts": row["last_ts"],
+        }
     # Provider errors can contain arbitrary upstream text. Give the model the
     # desk status and measured data without relaying diagnostics.
     desks = {k: {"status": v["status"], "data": {
