@@ -17,6 +17,7 @@ def test_claude_publish_requires_successful_pytest_exit_code():
     assert re.search(r"\brc=\$\?\b|\brc=\$\?", verify)
     condition = publish.split("        run: |", 1)[0]
     assert "steps.verify.outputs.pytest_rc == '0'" in condition
+    assert "steps.claude.outcome == 'success'" in condition
     assert "steps.verify.outputs.protected_rc == '0'" in condition
     assert "steps.verify.outputs.blocked == '0'" in condition
     assert "steps.verify.outputs.changed != '0'" in condition
