@@ -19,6 +19,13 @@ from titan.company.runtime import CompanyRuntime  # noqa: E402
 
 port, tok_file = int(sys.argv[1]), sys.argv[2]
 rt = CompanyRuntime(tempfile.mkdtemp(), binance=FakeBinance(), stooq=FakeStooq(), secret_store=DictSecrets(), seed=3)
+# unit reports + Saudi monitor read synthetic bars here (never Yahoo in browser tests)
+from test_free_market_reports import series  # noqa: E402
+from titan.company.reports import Reporter  # noqa: E402
+from titan.market.free import FreeMarketDataProvider  # noqa: E402
+from titan.market.sources import MarketData  # noqa: E402
+rt.market_data = MarketData(FreeMarketDataProvider(history_fn=lambda s, p: series(s)), env={})
+rt.reporter = Reporter(rt.market_data, env={})
 rt.cycle()
 if "--with-review" in sys.argv:
     from titan.company.review import run_board

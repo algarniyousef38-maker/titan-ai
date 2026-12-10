@@ -136,19 +136,34 @@ def build_handlers(rt) -> dict:
                 b = rt.stooq.bars(s)
                 rt.us_bars[s] = b
                 rows.append({"symbol": s, "close": float(b[-1].close), "date": b[-1].ts.date().isoformat(),
-                             "chg_1d": float(b[-1].close / b[-2].close - 1), "delayed": True})
+                             "chg_1d": float(b[-1].close / b[-2].close - 1), "delayed": True,
+                             "source": getattr(rt.stooq, "used", {}).get(s) or b[-1].source})
             except Exception as e:  # noqa: BLE001
                 errs.append(f"{s}: {e}")
         if not rows:
-            return blocked("us.monitor", "no US data source: " + "; ".join(errs)[:160]
-                           + " (add a free Alpha Vantage key: scripts\\set-secret.ps1 alpha_vantage_key)")
+            return blocked("us.monitor", "no US data source returned data: " + "; ".join(errs)[:200])
         return ok("us.monitor", {"rows": rows, "errors": errs},
                   "delayed EOD: " + ", ".join(f"{r['symbol']} {r['chg_1d']:+.2%}" for r in rows))
 
     def saudi_monitor():
-        if not rt.secrets_has("sahmk_api_key"):
-            return blocked("saudi.monitor", "no licensed Saudi data provider configured (e.g. SAHMK API key)")
-        return blocked("saudi.monitor", "SAHMK adapter wiring pending verification of plan/licence")
+        from titan.market.free import SAUDI_INDEX, SAUDI_STOCKS
+        md = getattr(rt, "market_data", None)
+        if md is None:
+            return blocked("saudi.monitor", "no Saudi data source configured")
+        rows, errs = [], []
+        for s in [SAUDI_INDEX, *SAUDI_STOCKS]:
+            try:
+                b = md.history(s)
+                rows.append({"symbol": s, "close": float(b[-1].close), "date": b[-1].ts.date().isoformat(),
+                             "chg_1d": float(b[-1].close / b[-2].close - 1), "delayed": True,
+                             "source": md.used.get(s)})
+            except Exception as e:  # noqa: BLE001
+                errs.append(f"{s}: {e}")
+        if not rows:
+            return blocked("saudi.monitor", "no Saudi source returned data: " + "; ".join(errs)[:200])
+        rt.saudi_last = rows
+        return ok("saudi.monitor", {"rows": rows, "errors": errs},
+                  "delayed: " + ", ".join(f"{r['symbol']} {r['chg_1d']:+.2%}" for r in rows))
 
     def macro_monitor():
         if not rt.secrets_has("fred_api_key"):

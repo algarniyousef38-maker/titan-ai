@@ -160,7 +160,7 @@ const T={
  hq3_people:"الشخصيات = وكلاء سجّلوا مهمة خلال آخر {m} دقيقة فقط",hq3_loading:"تحميل الشخصيات",hq3_ready:"الشخصيات جاهزة",hq3_err:"تعذر تحميل الشخصيات",
  hq3_keys:"لوحة المفاتيح: 0 اللوبي · 1-4 الطوابق · E الخارج · R قاعة المراجعة · الأسهم للدوران · Esc رجوع",hq3_reduce:"تقليل الحركة",
  hq3_nowebgl:"المتصفح لا يدعم WebGL — عرض ثنائي الأبعاد",hq3_offices:"مكاتب هذا الطابق",hq3_blockers:"الأخطاء والعوائق",hq3_market:"السوق المرتبط",
- hq3_note:"المبنى والأثاث توضيحيان. الإضاءة والحالة من بيانات مُقاسة؛ الأسواق من التقويم المعتمد؛ لا يظهر أي شخص إلا لوكيل سجّل نشاطًا فعليًا.",cmds:"الأوامر والوكلاء",runner:"المشغّل المحلي",healthy:"يعمل",unhealthy:"متوقف أو لا يستجيب",notcfg:"غير مهيأ — المشغّل لم يُثبَّت على هذا الجهاز (scripts\install-runner.ps1)",mode:"الوضع",lastpoll:"آخر فحص",nextpoll:"الفحص التالي",curjob:"المهمة الحالية",phase:"آخر مرحلة مكتملة",events:"سجل الأحداث",logtail:"آخر سطور السجل",cmd:"الأمر",prio:"الأولوية",kind:"النوع",attempt:"المحاولة",runnerid:"المنفّذ",tests_t:"الاختبارات",updated:"آخر تحديث"},
+ hq3_note:"المبنى والأثاث توضيحيان. الإضاءة والحالة من بيانات مُقاسة؛ الأسواق من التقويم المعتمد؛ لا يظهر أي شخص إلا لوكيل سجّل نشاطًا فعليًا.",cmds:"الأوامر والوكلاء",runner:"المشغّل المحلي",healthy:"يعمل",unhealthy:"متوقف أو لا يستجيب",notcfg:"غير مهيأ — المشغّل لم يُثبَّت على هذا الجهاز (scripts\install-runner.ps1)",mode:"الوضع",lastpoll:"آخر فحص",nextpoll:"الفحص التالي",curjob:"المهمة الحالية",phase:"آخر مرحلة مكتملة",events:"سجل الأحداث",logtail:"آخر سطور السجل",cmd:"الأمر",prio:"الأولوية",kind:"النوع",attempt:"المحاولة",runnerid:"المنفّذ",tests_t:"الاختبارات",updated:"آخر تحديث",reports:"تقارير الأقسام",rep_pick:"اختر وحدة لإنتاج تقرير بأرقام حية",rep_refresh:"تحديث الآن",rep_src:"المصادر بالأولوية",rep_err:"رموز لم تُجلب",price:"السعر",chg:"التغير اليومي",score:"الجودة",issues:"ملاحظات"},
  en:{overview:"Overview",org:"Org chart",markets:"Markets",positions:"Trades & positions",strategies:"Strategies",
  resources:"Resources & tokens",log:"Decisions & errors",notif:"Notifications",perms:"Permissions",kill:"⛔ EMERGENCY STOP",
  killed:"⛔ STOP ENGAGED — release",logout:"Log out",login_t:"Owner login",login_s:"Enter the owner token shown in the launcher window on your PC.",
@@ -196,7 +196,7 @@ const T={
  hq3_people:"Figures = agents that logged a task in the last {m} minutes only",hq3_loading:"Loading figures",hq3_ready:"Figures ready",hq3_err:"Could not load figures",
  hq3_keys:"Keys: 0 lobby · 1-4 floors · E exterior · R review hall · arrows orbit · Esc back",hq3_reduce:"Reduce motion",
  hq3_nowebgl:"WebGL not available — showing 2D",hq3_offices:"Offices on this floor",hq3_blockers:"Errors & blockers",hq3_market:"Linked market",
- hq3_note:"Building and furniture are illustrative. Lights and status come from measured data; markets from the approved calendar; a person appears only for an agent with recorded activity.",cmds:"Commands & agents",runner:"Local runner",healthy:"running",unhealthy:"stopped or not responding",notcfg:"not configured — runner not installed on this PC (scripts\install-runner.ps1)",mode:"Mode",lastpoll:"Last poll",nextpoll:"Next poll",curjob:"Current job",phase:"Last completed phase",events:"Events",logtail:"Log tail",cmd:"Command",prio:"Priority",kind:"Kind",attempt:"Attempt",runnerid:"Runner",tests_t:"Tests",updated:"Updated"}};
+ hq3_note:"Building and furniture are illustrative. Lights and status come from measured data; markets from the approved calendar; a person appears only for an agent with recorded activity.",cmds:"Commands & agents",runner:"Local runner",healthy:"running",unhealthy:"stopped or not responding",notcfg:"not configured — runner not installed on this PC (scripts\install-runner.ps1)",mode:"Mode",lastpoll:"Last poll",nextpoll:"Next poll",curjob:"Current job",phase:"Last completed phase",events:"Events",logtail:"Log tail",cmd:"Command",prio:"Priority",kind:"Kind",attempt:"Attempt",runnerid:"Runner",tests_t:"Tests",updated:"Updated",reports:"Unit reports",rep_pick:"Pick a unit to produce a report with live numbers",rep_refresh:"Refresh now",rep_src:"Sources by priority",rep_err:"Symbols not fetched",price:"Price",chg:"Day change",score:"Quality",issues:"Issues"}};
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},
  del(k){try{localStorage.removeItem(k)}catch(e){}}};
 // v2 preference: Arabic by default. The legacy "lang" key (which could pin English forever) is dropped once;
@@ -219,7 +219,7 @@ function applyLang(){document.documentElement.lang=L;document.documentElement.di
  $("#langAr").classList.toggle("on",L==="ar");$("#langEn").classList.toggle("on",L==="en");
  $("#langAr").setAttribute("aria-pressed",L==="ar");$("#langEn").setAttribute("aria-pressed",L==="en");
  document.querySelectorAll("[data-i]").forEach(e=>e.textContent=t(e.dataset.i));
- const tabs=["overview","hq","org","markets","positions","strategies","research","resources","log","notif","perms","cmds"];
+ const tabs=["overview","hq","org","markets","reports","positions","strategies","research","resources","log","notif","perms","cmds"];
  $("#nav").innerHTML=tabs.map(k=>`<button data-tab="${k}" class="${k===TAB?"act":""}">${t(k)}</button>`).join("");
  render()}
 document.querySelectorAll(".seg button").forEach(b=>b.onclick=()=>{L=b.dataset.lang;store.set("titan.lang",L);applyLang()});
@@ -246,7 +246,7 @@ async function load(){
   if(TAB==="hq"&&HQM==="3d"){[D.org,D.hq]=await Promise.all([api("/api/org"),api("/api/hq")])}
   const need={hq:["/api/org","org"],org:["/api/departments","dept"],markets:["/api/markets","mk"],positions:["/api/positions","pos"],
    strategies:["/api/strategies","st"],research:["/api/research","rs"],resources:["/api/resources","res"],log:["/api/log","log"],notif:["/api/notifications","nt"],
-   perms:["/api/permissions","pm"],cmds:["/api/runner","rn"]}[TAB];
+   perms:["/api/permissions","pm"],cmds:["/api/runner","rn"],reports:["/api/reports","ri"]}[TAB];
   if(TAB==="overview"){[D.eq,D.dept,D.rep,D.pos]=await Promise.all([api("/api/equity"),api("/api/departments"),api("/api/report"),api("/api/positions")])}
   else if(need&&!(TAB==="hq"&&HQM==="3d")) D[need[1]]=await api(need[0]);
   if(TAB==="perms") D.dept=await api("/api/departments");
@@ -323,6 +323,7 @@ function render(){header();const a=$("#app");if(!D.ov){return}
    <td>${bq.ok?"✓":`<span class="warn">${esc(bq.issue||"")}</span>`}</td><td>${ftime(q.ts)}</td></tr>`}).join("")}</table></div>
   <div class="card" style="margin-top:12px"><h3>US — ${esc(m.us.source)}</h3>${m.us.last_error?`<p class="warn">${esc(m.us.last_error)}</p>`:""}
   <table>${Object.entries(m.us.last).map(([s,v])=>`<tr><td><b>${s}</b></td><td class="mono">${num(v.close)}</td><td>${v.date}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table></div>`}}
+ if(TAB==="reports"&&D.ri){h+=reportsView()}
  if(TAB==="positions"){const p=D.pos;if(p){
   h+=`<div class="card"><h3>${t("positions")}</h3><table><tr><th>${t("symbol")}</th><th>${t("qty")}</th><th>${t("avg")}</th><th>${t("mark")}</th><th>${t("upnl")} SAR</th><th>${t("stop")}</th><th>${t("take")}</th></tr>
   ${p.positions.map(x=>`<tr><td><b>${x.symbol}</b></td><td class="mono">${x.qty}</td><td class="mono">${num(x.avg,4)}</td><td class="mono">${num(x.mark,4)}</td>
@@ -455,6 +456,33 @@ function hq3View(){const H=D.hq;if(!H)return `<p class="sub">…</p>`;
  ${units.length?`<div class="hq3list" role="list" aria-label="${t("hq3_offices")}">${units.map(u=>`<button class="btn" role="listitem" data-u="${esc(u.key)}"><span class="dot ${u.state==="running"?"live":u.state==="idle"?"ok":esc(u.state)}"></span>#${u.num} ${esc(L==="ar"?u.ar:u.en)} · ${(u.recent_agents||[]).length}</button>`).join("")}</div>`:""}
  ${H.brokers?`<div class="card" style="margin-top:10px" id="hq3brokers"><h3>${t("brokers")}</h3>${brokerTable(H.brokers)}</div>`:""}
  <p class="hq3hint">${t("hq3_keys")}</p><p class="sub">${t("hq3_note")} · ${t("hq3_updated")}: ${ftime(H.generated_at)} · ${t("hq3_source")}: /api/hq</p>`}
+let RU=null;
+function reportsView(){
+ let h=`<div class="card"><h3>${t("reports")}</h3><p class="sub">${t("rep_pick")}</p><div class="seg" id="repUnits" style="flex-wrap:wrap;gap:6px">`+
+  D.ri.units.map(u=>`<button data-u="${u.key}" class="${u.key===RU?"on":""}">${esc(L==="ar"?u.ar:u.en)}</button>`).join("")+`</div></div>`;
+ const r=D.rep_u&&D.rep_u.unit===RU?D.rep_u:null;
+ if(RU&&!r) h+=`<div class="card" style="margin-top:12px"><p class="sub">…</p></div>`;
+ if(r){
+  const rows=r.rows||[],ck=r.checks||[];
+  h+=`<div class="card" style="margin-top:12px" id="repCard"><h3>${esc(L==="ar"?r.ar:r.en)} <span class="pill ${r.status==="ok"?"okp":""}">${esc(r.status)} · ${r.symbols_ok}/${r.symbols_total}</span>
+   <button class="ghost" id="repFresh" style="float:inline-end">${t("rep_refresh")}</button></h3>
+   <p>${esc(L==="ar"?r.summary_ar:r.summary_en)}</p>${r.data_note?`<p class="sub warn">${esc(r.data_note)}</p>`:""}
+   <p class="sub">${ftime(r.generated_at)}</p>`;
+  if(r.index){const i=r.index;h+=`<p><b>TASI</b> ${num(i.price)} <span class="${cls(i.change_pct)}">${pct(i.change_pct)}</span> · RSI ${num(i.rsi14,1)} · vol ${pct(i.vol_annual)} · DD ${pct(i.max_drawdown)}</p>`}
+  if(rows.length) h+=`<table><tr><th>${t("symbol")}</th><th>${t("price")}</th><th>${t("chg")}</th><th>RSI14</th><th>SMA50</th><th>SMA200</th><th>vol/yr</th><th>Sharpe</th><th>DD</th><th>β</th><th>src</th></tr>`+
+   rows.map(x=>`<tr><td><b><bdi dir="ltr">${esc(x.symbol)}</bdi></b> <span class="sub">${esc(L==="ar"?(x.name_ar||""):(x.name_en||""))}</span></td><td class="mono">${num(x.price)}</td>
+   <td class="${cls(x.change_pct)}">${x.change_pct==null?"—":pct(x.change_pct)}</td><td>${x.rsi14==null?"—":num(x.rsi14,1)}</td><td class="mono">${x.sma50==null?"—":num(x.sma50)}</td>
+   <td class="mono">${x.sma200==null?"—":num(x.sma200)}</td><td>${x.vol_annual==null?"—":pct(x.vol_annual)}</td><td>${x.sharpe_rf0==null?"—":num(x.sharpe_rf0)}</td>
+   <td>${x.max_drawdown==null?"—":pct(x.max_drawdown)}</td><td>${x.beta==null?"—":num(x.beta)}</td><td class="sub">${esc(x.source||"")}</td></tr>`).join("")+`</table>`;
+  if(ck.length) h+=`<table><tr><th>${t("symbol")}</th><th>${t("score")}</th><th>bars</th><th>${t("time")}</th><th>${t("issues")}</th></tr>`+
+   ck.map(c=>`<tr><td><b><bdi dir="ltr">${esc(c.symbol)}</bdi></b></td><td>${c.score}</td><td>${c.bars}</td><td>${esc(c.last)}</td><td class="${c.issues.length?"warn":""}">${esc(c.issues.join("; ")||"✓")}</td></tr>`).join("")+`</table>`;
+  h+=`<h4>${t("rep_src")}</h4><table>`+r.sources.map(s=>`<tr><td>${esc(s.source)}</td><td>${s.usable?"✓":"✗"}</td><td class="sub">${esc(s.reason||"")}</td></tr>`).join("")+`</table>`;
+  const er=Object.entries(r.errors||{});if(er.length)h+=`<h4>${t("rep_err")}</h4><ul>`+er.map(([k,v])=>`<li><b><bdi dir="ltr">${esc(k)}</bdi></b>: ${esc(v)}</li>`).join("")+`</ul>`;
+  h+=`</div>`}
+ return h}
+async function loadReport(u,fresh){RU=u;render();try{D.rep_u=await api(`/api/reports/${u}`+(fresh?"?fresh=true":""));}catch(e){D.rep_u={unit:u,ar:u,en:u,status:"error",symbols_ok:0,symbols_total:0,summary_ar:"غير متاح",summary_en:"not available",sources:[],errors:{request:String(e.message).slice(0,200)}}}render()}
+document.addEventListener("click",e=>{const b=e.target.closest("#repUnits button");if(b)return loadReport(b.dataset.u,false);
+ if(e.target.closest("#repFresh")&&RU)loadReport(RU,true)});
 function brokerTable(dir,fallback){
  if(!dir)return `<table>${Object.entries(fallback||{}).map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td>${esc(v)}</td></tr>`).join("")}</table>`;
  const col={connected:"#2fbf71",testnet:"#2fbf71",paper_only:"#3a8ee6",data_only:"#e7b43a",not_configured:"#8a6bd6",unavailable:"#6b7690"};

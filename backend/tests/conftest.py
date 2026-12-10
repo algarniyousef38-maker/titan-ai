@@ -98,3 +98,15 @@ def _postgres_backend(monkeypatch):
     with psycopg.connect(_PG_URL, autocommit=True) as c:
         for schema in set(names.values()):
             c.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
+
+
+@pytest.fixture(autouse=True)
+def _no_yahoo(monkeypatch, request):
+    """Tests never reach Yahoo: the free provider fails fast unless a test opts in
+    (live checks run in the GitHub workflow live-reports.yml, not in pytest)."""
+    from titan.market import free
+    from titan.market.feeds import FeedError
+
+    def offline(symbol, period):
+        raise FeedError(f"{symbol}: network disabled in tests")
+    monkeypatch.setattr(free, "_yf_history", offline)

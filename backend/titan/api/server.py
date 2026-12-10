@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import time
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 import threading
 from contextlib import asynccontextmanager
@@ -307,6 +308,7 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
                        "forecasts": rt.forecasts, "bars_quality": {k: {"ok": v[0], "issue": v[1]} for k, v in rt.bars_ok.items()}},
             "us": {"source": type(rt.stooq).__name__ + " (delayed EOD)", "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat()}
                                                             for s, b in rt.us_bars.items()}, "last_error": rt.stooq.last_error},
+            "saudi": {"source": "chain: sahmk -> yahoo-free (delayed)", "last": getattr(rt, "saudi_last", None)},
             "brokers": {b["key"]: b["detail_en"] for b in brokers.directory(rt)},
             "broker_directory": brokers.directory(rt),
         }
@@ -378,6 +380,29 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
     def research_run():
         f = rt.workforce.submit("research.run", use_cache=False, seed=rt.rng.randrange(1 << 30))
         return {"queued": True, "done": f.done()}
+
+    @app.get("/api/reports", dependencies=[Depends(auth)])
+    def unit_reports_index():
+        from titan.company.reports import UNITS
+        return {"units": [{"key": k, "ar": v[0], "en": v[1], "department": v[2],
+                           "last": (rt.store.get(f"unit_report:{k}") or {}).get("generated_at")}
+                          for k, v in UNITS.items()]}
+
+    @app.get("/api/reports/{unit}", dependencies=[Depends(auth)])
+    def unit_report(unit: str, fresh: bool = False):
+        from titan.company.reports import UNITS
+        if unit not in UNITS:
+            raise HTTPException(404, "unknown report unit")
+        last = rt.store.get(f"unit_report:{unit}")
+        if last and not fresh:
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(last["generated_at"])).total_seconds()
+            if age < 120:
+                return last
+        rep = rt.reporter.run(unit)          # live fetch (reports only; never used for orders)
+        rt.store.put(f"unit_report:{unit}", rep)
+        rt.store.decision("unit_report", unit, rep["status"], {"ok": rep["symbols_ok"], "total": rep["symbols_total"],
+                                                               "errors": list(rep["errors"])[:10]})
+        return rep
 
     @app.get("/api/report", dependencies=[Depends(auth)])
     def report():

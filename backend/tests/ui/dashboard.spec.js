@@ -73,6 +73,20 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   ok((await page.textContent('#drawerIn')).includes('risk'), 'keyboard Enter opens a unit');
   await page.keyboard.press('Escape');
 
+  // unit reports tab: Saudi desk report renders live-shaped numbers (synthetic bars in this fixture)
+  await page.click('#langAr');
+  await page.click('#nav button[data-tab="reports"]');
+  await page.waitForSelector('#repUnits button[data-u="saudi_desk"]');
+  ok((await page.textContent('#nav button[data-tab="reports"]')).includes('تقارير'), 'reports tab in Arabic');
+  await page.click('#repUnits button[data-u="saudi_desk"]');
+  await page.waitForSelector('#repCard table');
+  const rep = await page.textContent('#repCard');
+  ok(rep.includes('2222.SR') && rep.includes('مكتب الأسهم السعودية') && rep.includes('ok · 5/5'), 'Saudi desk report shows 5/5 symbols');
+  await page.click('#repUnits button[data-u="data_quality"]');
+  await page.waitForFunction(() => (document.querySelector('#repCard')?.textContent || '').includes('BTC-USD'));
+  ok((await page.textContent('#repCard')).includes('^TASI.SR'), 'data quality report lists TASI');
+  await page.screenshot({ path: shots + '/reports_ar.png' });
+
   // English + light theme screenshot, mobile layout
   await page.click('#langEn'); await page.click('#themeBtn');
   await page.screenshot({ path: shots + '/hq_en_light.png' });

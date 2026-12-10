@@ -101,3 +101,18 @@ See `backend/titan/adapters/registry.py`. Abyan Trading (أبيان تداول) 
 whose orders must be confirmed in the Abyan app — so live routing is not implemented. It is
 registered behind ExecutionGateway as account `abyan-paper`; until the owner assigns it an
 allocation inside the 5,000 SAR cap, the risk engine rejects its orders (`UNKNOWN_ACCOUNT`).
+
+## Unit reports with live numbers (free data)
+
+Seven report units (Abyan integration, US markets, quant/statistics, Saudi desk, Saudi market data,
+US desk, data quality) are produced from daily bars fetched on request:
+
+- Source priority per market: Abyan (`ABYAN_*` keys, US only, once an Abyan data client exists) →
+  paid key (`TITAN_SECRET_ALPHA_VANTAGE_KEY` for US; SAHMK for Saudi once its client exists) →
+  free `yfinance` (Yahoo, no key). A configured source that cannot serve data is shown with its reason.
+- The free source is unofficial and delayed (Tadawul usually ~15 min). Its prices are for reports and
+  monitoring only and never reach the risk engine or the order path. A symbol that fails is listed as
+  غير متاح; nothing is estimated.
+- Dashboard: tab "تقارير الأقسام". API: `GET /api/reports`, `GET /api/reports/{unit}?fresh=true` (owner auth).
+- CLI: `cd backend && python -m titan.company.reports --all` (or `--json`).
+- Live check on GitHub runners: workflow `live-reports` (runs on PRs touching the market code, or manually).

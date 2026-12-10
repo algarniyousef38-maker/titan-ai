@@ -31,7 +31,9 @@ from titan.domain.models import (AccountSnapshot, Environment, Instrument, Inten
                                  Position, Side)
 from titan.execution.gateway import ExecutionGateway
 from titan.llm.router import ModelRouter
+from titan.company.reports import Reporter
 from titan.market.feeds import BinancePublic, EdgarFacts, FeedError, StooqDaily
+from titan.market.sources import MarketData
 from titan.risk.engine import RiskEngine
 from titan.risk.state import AccountState, RiskState
 from titan.scheduling.sessions import SessionCalendar
@@ -74,10 +76,14 @@ class CompanyRuntime:
         self.bars_per_year = int(365 * 24 * 3600 / self.interval_s)
         self.binance = binance or BinancePublic()
         self._secrets = secret_store
-        if stooq is None and self.secrets_has("alpha_vantage_key"):
+        paid_us = None
+        if self.secrets_has("alpha_vantage_key"):
             from titan.market.feeds import AlphaVantageDaily
-            stooq = AlphaVantageDaily(secret_store.get("alpha_vantage_key"))
-        self.stooq = stooq or StooqDaily()
+            paid_us = AlphaVantageDaily(secret_store.get("alpha_vantage_key"))
+        # US/Saudi monitors and unit reports: Abyan -> paid key -> free yfinance (delayed, reports only)
+        self.market_data = MarketData(secrets_has=self.secrets_has, paid_us=paid_us)
+        self.stooq = stooq or self.market_data
+        self.reporter = Reporter(self.market_data, secrets_has=self.secrets_has)
         self.sec_ua = os.environ.get("TITAN_SEC_UA")
         self.edgar = EdgarFacts(self.sec_ua)
         self._secrets = secret_store
