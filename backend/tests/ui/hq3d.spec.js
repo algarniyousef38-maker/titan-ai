@@ -172,6 +172,9 @@ const canvasVariety = page => page.evaluate(() => window.__hq3.pixelVariety());
   ok(await page.evaluate(() => localStorage.getItem('titan.reduced')) === '1', 'reduce-motion preference stored');
   await press(page, '#hqm2'); await page.waitForSelector('#hq .office');
   ok((await page.$$('#hq .office')).length === 20, '2D fallback shows the 20 units');
+  // let in-flight avatar/animation downloads finish first: a reload aborts them and the browser then
+  // reports "TypeError: Failed to fetch" from three's loaders, which is navigation noise, not an app error
+  for (let i = 0; i < 900 && await page.evaluate(() => HQ3.assets && HQ3.assets.status === 'loading'); i++) await page.waitForTimeout(100);
   await page.evaluate(() => window.__hq3 && window.__hq3.stop()); await page.reload({ waitUntil: 'domcontentloaded', timeout: 90000 }); await page.waitForSelector('#nav button[data-tab="hq"]', { timeout: 90000 }); await page.click('#nav button[data-tab="hq"]');
   await page.waitForSelector('#hq .office');
   ok(await page.evaluate(() => localStorage.getItem('titan.hqmode')) === '2d', '2D choice persists across reload');
