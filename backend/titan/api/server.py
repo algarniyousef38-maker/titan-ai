@@ -15,13 +15,14 @@ from urllib.parse import urlparse
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 
 from titan.adapters import registry as brokers
-from titan.company.departments import PERMISSIONS
+from titan.company.departments import DEPARTMENTS, PERMISSIONS
 from titan.company.runtime import ACCOUNT, CompanyRuntime
 from titan.config import IBKR_OPTIONS_MAX_SAR, PLANNING_CAPITAL_SAR
 from titan.unified.execution import paper_trading_enabled
@@ -57,6 +58,11 @@ def _canon(s: str) -> str:
         return canonical(s)
     except SymbolError:
         return s
+
+
+class CEOQuestion(BaseModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    department: Annotated[str, StringConstraints(max_length=64)] | None = None
 
 
 def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, cloud: bool = False,
@@ -317,10 +323,11 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
                        "forecasts": rt.forecasts, "bars_quality": {k: {"ok": v[0], "issue": v[1]} for k, v in rt.bars_ok.items()}},
             "us": {"source": type(rt.stooq).__name__ + " (delayed EOD)", "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat()}
                                                             for s, b in rt.us_bars.items()}, "last_error": rt.stooq.last_error},
-            "saudi": {"source": type(rt.saudi).__name__ + " (delayed EOD, research only)",
+            "saudi": {"source": (getattr(rt.free, "name", None) or "not configured") + " (delayed, research only)",
                       "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat(),
                                    "symbol": _canon(s), "currency": "SAR"}
-                               for s, b in rt.saudi_bars.items()}, "last_error": getattr(rt.saudi, "last_error", None)},
+                               for s, b in rt.eq_bars.items() if s.upper().endswith(".SR")},
+                      "last_error": getattr(rt.free, "last_error", None)},
             "us_unified": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat(), "symbol": _canon(s),
                                "currency": "USD"} for s, b in rt.us_bars.items()},
             "unified_sessions": MarketSessionManager().all(),
@@ -430,6 +437,35 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
         except ProviderError as e:
             raise HTTPException(503, str(e)[:300])
         return {"quote": r.value.to_dict(), "provider": r.provider, "delayed": r.delayed, "skipped": r.skipped}
+
+    @app.get("/api/reports/markets", dependencies=[Depends(auth)])
+    def markets_report():
+        from titan.market.report import collect
+
+        try:
+            return collect(rt)
+        except TimeoutError:
+            raise HTTPException(504, "انتهت مهلة جلب تقرير الأسواق.") from None
+
+    @app.post("/api/ceo/ask", dependencies=[Depends(auth)])
+    def ceo_ask(body: CEOQuestion):
+        from titan.llm import ceo
+
+        if body.department is not None and body.department not in {d.key for d in DEPARTMENTS}:
+            raise HTTPException(422, "القسم المحدد غير موجود.")
+        key = os.environ.get("TITAN_SECRET_OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY")
+        if not key:
+            raise HTTPException(503, "مفتاح OpenAI غير مهيأ على الخادم.")
+        try:
+            report = markets_report()
+        except HTTPException as exc:
+            if exc.status_code != 504:
+                raise
+            report = {"status": "unavailable", "reason": exc.detail}
+        try:
+            return ceo.answer(key, body.question, body.department, report, rt.workforce.dept_stats())
+        except ceo.CEOUnavailable:
+            raise HTTPException(502, "تعذّر الحصول على رد من OpenAI. حاول مرة أخرى.") from None
 
     @app.get("/api/report", dependencies=[Depends(auth)])
     def report():

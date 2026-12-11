@@ -58,21 +58,9 @@ def test_cache_prevents_duplicate_analysis(rt):
 
 
 def test_blocked_departments_say_why(rt):
-    class Down:
-        last_error = "HTTP 403"
-
-        def bars(self, s):
-            raise OSError("HTTP 403")
-    rt.saudi = Down()
     r = rt.workforce.run("saudi.monitor", use_cache=False)
     assert r.status == "blocked" and "Saudi" in r.data["reason"]
     assert rt.workforce.run("news.sentiment").status == "blocked"
-
-
-def test_saudi_desk_reads_delayed_data_only(rt):
-    r = rt.workforce.run("saudi.monitor", use_cache=False)
-    assert r.status == "ok" and all(x["delayed"] for x in r.data["rows"])
-    assert "2222.SR" in rt.saudi_bars and not rt.broker.positions
 
 
 def test_review_board_five_anonymous_parallel(rt):

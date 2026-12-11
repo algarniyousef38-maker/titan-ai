@@ -63,6 +63,12 @@ def quote(inst=AAPL, bid=D("100.00"), ask=D("100.05"), ts=NOW, delayed=False) ->
     return Quote(inst, bid, ask, None, ts, "test", delayed)
 
 
+@pytest.fixture(autouse=True)
+def _offline_free_feed(monkeypatch):
+    """Unit tests never call Yahoo: a test that wants the free feed injects a fake provider."""
+    monkeypatch.setenv("TITAN_FREE_DATA", "0")
+
+
 # ---- PostgreSQL run of the whole suite -------------------------------------------------------
 # With TITAN_TEST_DATABASE_URL set (CI job `pytest-postgres`), every CompanyRuntime store is a fresh
 # PostgreSQL schema instead of SQLite, so all runtime/API tests also prove the PostgreSQL backend.

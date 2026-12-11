@@ -78,11 +78,7 @@ def test_figures_come_only_from_task_log_within_the_window(client):
 def test_market_states_distinguish_open_closed_outage_and_not_configured(client):
     rt, c = client
     m = c.get("/api/hq").json()["markets"]
-    assert m["us_options"]["state"] == "not_configured"
-    # Saudi has a delayed research feed now: never "not_configured", and an outage if the feed errors
-    assert m["saudi_equities"]["state"] in ("open", "closed", "data_outage")
-    rt.saudi = type("Down", (), {"last_error": "HTTP 403"})()
-    assert hqdata.markets(rt)["saudi_equities"]["state"] == "data_outage"
+    assert m["saudi_equities"]["state"] == "not_configured" and m["us_options"]["state"] == "not_configured"
     assert m["us_equities"]["state"] in ("open", "closed")
     assert m["us_equities"]["calendar"] == "titan.market.calendar"
     # a feed error is a data outage, never "open"

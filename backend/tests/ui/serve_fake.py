@@ -4,8 +4,11 @@ Usage: python tests/ui/serve_fake.py <port> <token_file> [--with-review]
 --with-review records one five-reviewer board decision through the real review code
 (titan.company.review.run_board) on a TEST proposal, so the 3D review hall can be exercised.
 It is fixture data for browser tests only; the production runtime never does this."""
+import os
 import sys
 import pathlib
+
+os.environ["TITAN_FREE_DATA"] = "0"     # fixture has no network: never call the free Yahoo feed
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))

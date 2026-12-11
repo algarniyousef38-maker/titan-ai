@@ -49,7 +49,25 @@ Unchanged caps: 5,000 SAR planning capital, US options ≤ 100 SAR (long, limit)
   `docker compose up` where a kill switch, an owner session and the audit trail survived restarting every
   container.
 
+## Fresh Ubuntu/Debian VPS: one line
+```
+curl -fsSL https://raw.githubusercontent.com/algarniyousef38-maker/titan-ai/main/scripts/install-vps.sh | sudo bash -s -- your-domain.com
+```
+Installs Docker (official get.docker.com script) and git if missing, opens 80/443 when ufw is active,
+clones/updates `/opt/titan-ai`, warns if the domain's DNS does not point at the server, then runs
+`scripts/deploy.sh` (prints the owner token once). Re-run the same line to update (fast-forward only).
+
+## Windows (local, Docker Desktop): one click
+Double-click `scripts\start-titan.cmd` (or run `scripts\start-titan.ps1`). It installs Git/Docker Desktop
+with winget if missing (Docker Desktop then needs one Windows restart), clones/updates
+`%USERPROFILE%\titan-platform` (never the native `C:\Users\USER\titan-ai` install), writes `.env` with
+random secrets readable only by your account, starts app + PostgreSQL + Redis on
+`http://localhost:8780/` (8765/8766 untouched), copies the owner token to the clipboard and opens the browser.
+
 ## One-command deploy on any Docker host (VPS)
+Easiest: `./scripts/deploy.sh your-domain.com` — writes `.env` (mode 600) with random PostgreSQL/Redis
+passwords and an owner token (printed once), then runs the command below and waits for `/api/health`.
+Re-running keeps `.env` and all data. Manual equivalent:
 ```
 cp .env.example .env          # fill TITAN_ALLOWED_HOSTS, TITAN_DOMAIN, TITAN_SECRET_OWNER_TOKEN,
                               #      POSTGRES_PASSWORD, REDIS_PASSWORD

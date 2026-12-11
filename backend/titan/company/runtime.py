@@ -49,8 +49,6 @@ MARK_MAX_AGE_S = 300          # a quote older than this is not used to mark a po
 RESTING_TTL_S = 900           # unfilled paper limit entries are cancelled after this
 WATCHLIST = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT"]
 US_WATCH = ["AAPL", "MSFT", "NVDA", "SPY"]
-# Tadawul: index + liquid large caps (delayed research feed; monitoring only, never order quotes)
-SAUDI_WATCH = ["^TASI.SR", "2222.SR", "1120.SR", "2010.SR", "7010.SR", "1180.SR"]
 
 
 class StoreNotifier(Notifier):
@@ -66,7 +64,7 @@ class StoreNotifier(Notifier):
 class CompanyRuntime:
     def __init__(self, data_dir: str | Path = "data", bind_host: str = "127.0.0.1", interval: str = "15m",
                  binance: BinancePublic | None = None, stooq: StooqDaily | None = None, max_workers: int = 8,
-                 secret_store=None, seed: int | None = None, saudi=None, cloud: bool = False):
+                 secret_store=None, seed: int | None = None, cloud: bool = False, free_data=None):
         self.data_dir = Path(data_dir)
         self.store = db.open_store(data_dir)        # PostgreSQL when DATABASE_URL is set, else SQLite
         self.bind_host = bind_host
@@ -76,20 +74,26 @@ class CompanyRuntime:
         self.bars_per_year = int(365 * 24 * 3600 / self.interval_s)
         self.binance = binance or BinancePublic()
         self._secrets = secret_store
+        # Market data priority: paid/licensed source when its key is set, else the free
+        # yfinance provider (delayed, monitoring only), else Stooq.
+        from titan.market.free import FreeMarketDataProvider, paid_sources, yahoo_available
+        self.paid_data = paid_sources(secret_store)
+        if free_data is None and os.environ.get("TITAN_FREE_DATA", "1") != "0" and yahoo_available():
+            free_data = FreeMarketDataProvider()
+        self.free = free_data
         if stooq is None and self.secrets_has("alpha_vantage_key"):
             from titan.market.feeds import AlphaVantageDaily
             stooq = AlphaVantageDaily(secret_store.get("alpha_vantage_key"))
-        injected = stooq is not None
-        # Stooq now bot-checks (2026-12); Yahoo's delayed daily chart is the free default for US + Saudi.
-        self.stooq = stooq or YahooDaily()
-        # Saudi delayed daily feed. Tests inject a fake US feed and get the same fake here (no network).
-        self.saudi = saudi or (stooq if injected else YahooDaily())
+        if stooq is None and self.free is not None:
+            stooq = self.free
+        self.stooq = stooq or StooqDaily()
+        self.us_source = getattr(self.stooq, "name", None) or type(self.stooq).__name__
         self.sec_ua = os.environ.get("TITAN_SEC_UA")
         self.edgar = EdgarFacts(self.sec_ua)
         self._secrets = secret_store
         self.rng = random.Random(seed)
         self.quotes, self.bars, self.bars_ok, self.forecasts, self.us_bars = {}, {}, {}, {}, {}
-        self.saudi_bars: dict = {}
+        self.eq_bars: dict = {}            # daily bars of equities/indices from the free feed (not crypto bars)
         from titan.unified.data import MarketDataRouter
         self.data_router = MarketDataRouter.default(secret_store)   # SA:/US: routing; fetches only when asked
         self.cycle_no = 0
@@ -147,13 +151,17 @@ class CompanyRuntime:
         self.notifier = StoreNotifier(self.store, self._telegram_sender())
         # Abyan (US equities/options) is registered behind the same gateway, paper only. It has no
         # risk-config account yet, so the engine rejects its orders (UNKNOWN_ACCOUNT) until the
-        # owner assigns an allocation inside the 5,000 SAR cap. No US real-time quote feed is wired.
+        # owner assigns an allocation inside the 5,000 SAR cap. Quotes for its paper fills come from
+        # the free feed (is_delayed=True, so the risk engine still refuses to open positions on them).
         from titan.adapters.abyan import AbyanBroker
         from titan.adapters.base import AdapterNotConfigured
 
-        def _no_us_quote(_order):
-            raise AdapterNotConfigured("no US real-time quote feed configured for Abyan paper fills")
-        self.abyan = AbyanBroker(ABYAN_ACCOUNT, Decimal("0"), _no_us_quote, clock)
+        def _us_quote(order):
+            if self.free is None or order.instrument.market != Market.US_EQUITY:
+                raise AdapterNotConfigured("no US quote feed configured for Abyan paper fills")
+            return self.free.quote(order.instrument.symbol)
+        self.abyan_quote_source = self.free.name if self.free is not None else None
+        self.abyan = AbyanBroker(ABYAN_ACCOUNT, Decimal("0"), _us_quote, clock)
         self.gateway = ExecutionGateway(self.risk, {ACCOUNT: self.broker, ABYAN_ACCOUNT: self.abyan},
                                         self.notifier, self._audit)
         eq = self._equity_sar()
@@ -685,6 +693,10 @@ class CompanyRuntime:
             W.submit("us.monitor", use_cache=False, symbols=US_WATCH).add_done_callback(
                 price_options_after_monitoring)
             W.submit("saudi.monitor", use_cache=False)
+            if self.free is not None:       # equities/indices on the free daily feed
+                W.submit("quant.stats", use_cache=False, symbols=["SPY", "2222.SR", "BTC-USD"])
+                for s in ("SPY", "2222.SR"):
+                    W.submit("data.quality", use_cache=False, symbol=s)
             W.submit("macro.monitor", use_cache=False)
             W.submit("news.sentiment", use_cache=False)
             W.submit("fundamental.edgar", use_cache=False, ticker="AAPL")
@@ -732,6 +744,38 @@ class CompanyRuntime:
                 "rejections_today": s.one("SELECT COUNT(*) FROM orders WHERE ts >= ? AND risk_approved=0", (today,)),
                 "errors_today": s.one("SELECT COUNT(*) FROM errors WHERE ts >= ?", (today,)),
                 "agents": self.workforce.stats(), "kill_switch": self.state.kill_switch}
+
+    def data_sources(self) -> dict:
+        """Which market-data source each desk uses now (names only, never key values)."""
+        return {"paid_configured": list(self.paid_data), "free_provider": self.free.name if self.free else None,
+                "us_equities": self.us_source, "abyan_paper_quotes": self.abyan_quote_source,
+                "saudi_equities": "sahmk" if "sahmk" in self.paid_data else (self.free.name if self.free else None),
+                "crypto": "binance-public"}
+
+    def market_desks_report(self, us: list[str] | None = None, saudi: list[str] | None = None,
+                            crypto: list[str] | None = None) -> dict:
+        """Run the market desks now (US desk + Abyan feed, Saudi desk, quant, data engineering)
+        and return their real outputs. A desk without a source reports blocked, never invented data."""
+        from titan.market.free import CRYPTO_WATCH, SAUDI_WATCH, US_WATCH
+        us = us or list(US_WATCH)
+        saudi = saudi or list(SAUDI_WATCH)
+        crypto = crypto or list(CRYPTO_WATCH)
+        W = self.workforce
+        jobs = {
+            "us_equities": W.submit("us.monitor", use_cache=False, symbols=us),
+            "saudi_equities": W.submit("saudi.monitor", use_cache=False, symbols=saudi),
+            "quant": W.submit("quant.stats", use_cache=False, symbols=[us[0], saudi[0], crypto[0]] + us[1:3]),
+        }
+        dq = {s: W.submit("data.quality", use_cache=False, symbol=s) for s in (us[0], saudi[0], crypto[0])}
+        out = {"ts": iso(), "sources": self.data_sources(), "desks": {}}
+        for k, f in jobs.items():
+            r = f.result(timeout=120)
+            out["desks"][k] = {"status": r.status, "summary": r.summary, "data": r.data}
+        rows = {s: f.result(timeout=120) for s, f in dq.items()}
+        out["desks"]["data_eng"] = {"status": "ok" if all(r.status == "ok" for r in rows.values()) else "partial",
+                                    "summary": " | ".join(r.summary for r in rows.values()),
+                                    "data": {s: r.data for s, r in rows.items()}}
+        return out
 
     def departments(self) -> list[dict]:
         stats = {d["key"]: d for d in self.workforce.dept_stats()}
