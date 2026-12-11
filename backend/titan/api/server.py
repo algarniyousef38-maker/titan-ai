@@ -15,14 +15,15 @@ from urllib.parse import urlparse
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 
 from titan.adapters import registry as brokers
 from titan.api import agents as agentdata
-from titan.company.departments import PERMISSIONS
+from titan.company.departments import DEPARTMENTS, PERMISSIONS
 from titan.company.runtime import ACCOUNT, CompanyRuntime
 from titan.config import IBKR_OPTIONS_MAX_SAR, PLANNING_CAPITAL_SAR
 
@@ -53,6 +54,11 @@ class ChatBody(BaseModel):
 class KillBody(BaseModel):
     reason: str = "owner pressed emergency stop"
     flatten: bool = False
+
+
+class CEOQuestion(BaseModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    department: Annotated[str, StringConstraints(max_length=64)] | None = None
 
 
 def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, cloud: bool = False,
@@ -400,6 +406,35 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
     def research_run():
         f = rt.workforce.submit("research.run", use_cache=False, seed=rt.rng.randrange(1 << 30))
         return {"queued": True, "done": f.done()}
+
+    @app.get("/api/reports/markets", dependencies=[Depends(auth)])
+    def markets_report():
+        from titan.market.report import collect
+
+        try:
+            return collect(rt)
+        except TimeoutError:
+            raise HTTPException(504, "انتهت مهلة جلب تقرير الأسواق.") from None
+
+    @app.post("/api/ceo/ask", dependencies=[Depends(auth)])
+    def ceo_ask(body: CEOQuestion):
+        from titan.llm import ceo
+
+        if body.department is not None and body.department not in {d.key for d in DEPARTMENTS}:
+            raise HTTPException(422, "القسم المحدد غير موجود.")
+        key = os.environ.get("TITAN_SECRET_OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY")
+        if not key:
+            raise HTTPException(503, "مفتاح OpenAI غير مهيأ على الخادم.")
+        try:
+            report = markets_report()
+        except HTTPException as exc:
+            if exc.status_code != 504:
+                raise
+            report = {"status": "unavailable", "reason": exc.detail}
+        try:
+            return ceo.answer(key, body.question, body.department, report, rt.workforce.dept_stats())
+        except ceo.CEOUnavailable:
+            raise HTTPException(502, "تعذّر الحصول على رد من OpenAI. حاول مرة أخرى.") from None
 
     @app.get("/api/report", dependencies=[Depends(auth)])
     def report():
