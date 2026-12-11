@@ -1,7 +1,8 @@
-"""Local SQLite store for the company runtime.
+"""Store for the company runtime: SQLite locally, PostgreSQL in the cloud.
 
-SQLite (stdlib) keeps the Windows install dependency-free. The PostgreSQL
-schema in db/schema.sql remains the target for multi-process deployment.
+SQLite (stdlib) keeps the Windows install dependency-free. When DATABASE_URL
+is set, `open_store` returns titan.store.pg.PgStore (same interface), so paper
+trades, the audit trail and the kill-switch state survive restarts.
 Audit, decision and order tables are append-only by convention and by a
 trigger that refuses UPDATE/DELETE.
 """
@@ -9,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -64,6 +66,8 @@ def iso(dt: datetime | None = None) -> str:
 
 
 class Store:
+    backend = "sqlite"
+
     def __init__(self, path: str | Path):
         self.path = str(path)
         if self.path != ":memory:":
@@ -72,6 +76,35 @@ class Store:
         self._c = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
         self._c.row_factory = sqlite3.Row
         self._c.executescript(SCHEMA)
+
+    # ---- schema helpers (portable API, also offered by PgStore)
+    def executescript(self, script: str) -> None:
+        with self._lock:
+            self._c.executescript(script)
+
+    def columns(self, table: str) -> set[str]:
+        if not table.isidentifier():
+            raise ValueError("bad table name")
+        return {r["name"] for r in self.q(f"PRAGMA table_info({table})")}
+
+    @contextlib.contextmanager
+    def transaction(self):
+        with self._lock:
+            self._c.execute("BEGIN")
+            try:
+                yield self
+            except BaseException:
+                self._c.execute("ROLLBACK")
+                raise
+            self._c.execute("COMMIT")
+
+    def many_in_tx(self, sql: str, rows) -> None:
+        """executemany inside a transaction the caller already opened."""
+        with self._lock:
+            self._c.executemany(sql, rows)
+
+    def ping(self) -> bool:
+        return self.one("SELECT 1") == 1
 
     # ---- generic
     def exec(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
@@ -124,3 +157,14 @@ class Store:
     def notify(self, kind: str, title: str, body: str, simulated: bool) -> None:
         self.exec("INSERT INTO notifications(ts,kind,title,body,simulated) VALUES(?,?,?,?,?)",
                   (iso(), kind, title, body, int(simulated)))
+
+
+def open_store(data_dir: str | Path):
+    """PostgreSQL when DATABASE_URL is set (cloud), else SQLite under data_dir (local / tests)."""
+    url = os.environ.get("DATABASE_URL", "")
+    if url.startswith(("postgres://", "postgresql://")):
+        from titan.store.pg import PgStore
+        return PgStore(url, schema=os.environ.get("TITAN_DB_SCHEMA") or None)
+    if str(data_dir) == ":memory:":
+        return Store(":memory:")
+    return Store(Path(data_dir) / "titan.db")

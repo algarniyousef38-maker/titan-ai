@@ -15,12 +15,14 @@ from urllib.parse import urlparse
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 
-from titan.company.departments import PERMISSIONS
+from titan.adapters import registry as brokers
+from titan.company.departments import DEPARTMENTS, PERMISSIONS
 from titan.company.runtime import ACCOUNT, CompanyRuntime
 from titan.config import IBKR_OPTIONS_MAX_SAR, PLANNING_CAPITAL_SAR
 
@@ -32,6 +34,13 @@ STATIC_TYPES = {".js": "text/javascript", ".glb": "model/gltf-binary", ".json": 
                 ".jpg": "image/jpeg", ".webp": "image/webp"}
 
 
+SESSION_COOKIE = "titan_session"
+SESSION_TTL_S = 12 * 3600
+MAX_FAILS, LOCKOUT_S = 10, 300          # per client IP
+MAX_GLOBAL_FAILS = 100                   # all clients together, same window
+GLOBAL_KEY = "*all*"
+
+
 class TokenBody(BaseModel):
     token: str
 
@@ -41,7 +50,13 @@ class KillBody(BaseModel):
     flatten: bool = False
 
 
-def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -> FastAPI:
+class CEOQuestion(BaseModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    department: Annotated[str, StringConstraints(max_length=64)] | None = None
+
+
+def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, cloud: bool = False,
+               session_store=None, trusted_proxies: list[str] | None = None) -> FastAPI:
     stop = threading.Event()
 
     @asynccontextmanager
@@ -53,9 +68,13 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
         rt.workforce.shutdown()
 
     app = FastAPI(title="TITAN CAPITAL AI", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    if trusted_proxies:
+        # X-Forwarded-For is honoured ONLY when the socket peer is one of these proxies; from anyone
+        # else it is ignored, so a client cannot pick the IP its login lockout is counted against.
+        from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=list(trusted_proxies))
     extra = [h.strip().lower() for h in os.environ.get("TITAN_ALLOWED_HOSTS", "").split(",") if h.strip()]
     allowed_hosts = {"127.0.0.1", "localhost", "[::1]", "testserver", *extra}
-    fails: dict[str, list[float]] = {}
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -72,20 +91,73 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["Referrer-Policy"] = "no-referrer"
+        if cloud:                                            # public HTTPS host: pin TLS in the browser
+            resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         resp.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data: blob:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         return resp
 
-    def auth(request: Request, x_titan_token: str = Header(default="")):
-        ip = request.client.host if request.client else "?"
-        now = time.time()
-        recent = [t for t in fails.get(ip, []) if now - t < 300]
-        if len(recent) >= 10:
+    from titan.security.sessions import from_env as _sessions_from_env
+    sessions = session_store if session_store is not None else _sessions_from_env()
+
+    def _ip(request: Request) -> str:
+        return request.client.host if request.client else "?"
+
+    def _guarded(fn, *a):
+        try:
+            return fn(*a)
+        except HTTPException:
+            raise
+        except Exception:  # noqa: BLE001 - session store down: fail closed, nobody gets in
+            raise HTTPException(503, "session store unavailable")
+
+    def _check_token(request: Request, token: str) -> None:
+        ip = _ip(request)
+        if (_guarded(sessions.failures, ip, LOCKOUT_S) >= MAX_FAILS
+                or _guarded(sessions.failures, GLOBAL_KEY, LOCKOUT_S) >= MAX_GLOBAL_FAILS):
             raise HTTPException(429, "too many failed attempts; wait 5 minutes")
-        if not rt.verify_owner(x_titan_token):
-            fails[ip] = recent + [now]
+        if not rt.verify_owner(token):
+            _guarded(sessions.fail, ip, LOCKOUT_S)
+            _guarded(sessions.fail, GLOBAL_KEY, LOCKOUT_S)   # caps guessing even across many source IPs
             raise HTTPException(401, "owner token required")
+
+    def _session_ok(sid: str | None) -> bool:
+        return bool(sid) and _guarded(sessions.valid, sid)
+
+    def auth(request: Request, x_titan_token: str = Header(default="")):
+        """Owner only. Either the X-Titan-Token header (scripts/API clients) or the HttpOnly session
+        cookie set by /api/login. Cookie-authenticated writes also need X-Titan-CSRF: a cross-site
+        page cannot add that header without a CORS preflight, which this app never grants."""
+        if x_titan_token:
+            return _check_token(request, x_titan_token)
+        if _session_ok(request.cookies.get(SESSION_COOKIE)):
+            if request.method not in ("GET", "HEAD") and request.headers.get("x-titan-csrf") != "1":
+                raise HTTPException(403, "missing CSRF header")
+            return None
+        _check_token(request, "")
+
+    @app.post("/api/login")
+    def login(request: Request, body: TokenBody):
+        _check_token(request, body.token)
+        sid = _guarded(sessions.create, SESSION_TTL_S)
+        rt.store.decision("owner_login", "", "ok", {"ip": _ip(request), "sessions": sessions.kind})
+        resp = JSONResponse({"ok": True, "expires_in_s": SESSION_TTL_S})
+        resp.set_cookie(SESSION_COOKIE, sid, max_age=SESSION_TTL_S, httponly=True, secure=cloud, samesite="strict",
+                        path="/")
+        return resp
+
+    @app.post("/api/logout")
+    def logout(request: Request):
+        _guarded(sessions.drop, request.cookies.get(SESSION_COOKIE))
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(SESSION_COOKIE, path="/")
+        return resp
+
+    @app.get("/api/session")
+    def session(request: Request):
+        """Is this browser logged in? Never 401, so the login page loads without console errors."""
+        return {"authenticated": _session_ok(request.cookies.get(SESSION_COOKIE)), "mode": "PAPER"}
 
     @app.get("/", include_in_schema=False)
     def index():
@@ -143,7 +215,13 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
 
     @app.get("/api/health")
     def health():
-        return {"ok": True, "running": rt.running, "cycle": rt.cycle_no}
+        try:
+            db_ok = rt.store.ping()
+        except Exception:  # noqa: BLE001
+            db_ok = False
+        return {"ok": db_ok, "running": rt.running, "cycle": rt.cycle_no, "mode": "PAPER",
+                "deployment": "cloud" if cloud else "local", "db": getattr(rt.store, "backend", "sqlite"),
+                "sessions": sessions.kind, "kill_switch": rt.state.kill_switch}
 
     @app.get("/api/overview", dependencies=[Depends(auth)])
     def overview():
@@ -235,14 +313,8 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
                        "forecasts": rt.forecasts, "bars_quality": {k: {"ok": v[0], "issue": v[1]} for k, v in rt.bars_ok.items()}},
             "us": {"source": type(rt.stooq).__name__ + " (delayed EOD)", "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat()}
                                                             for s, b in rt.us_bars.items()}, "last_error": rt.stooq.last_error},
-            "brokers": {
-                "paper": f"connected ({rt.execution_venue})",
-                "binance": "market data: public API (no key). Execution: " + (
-                    "Spot TESTNET connected (test funds)" if rt.execution_venue == "Binance Spot testnet"
-                    else "not connected (needs testnet keys: scripts/set-secret.ps1)"),
-                "ibkr": "not connected (needs IB Gateway + paper account login on this PC)",
-                "saudi": "not connected (no verified authorized execution API)",
-            },
+            "brokers": {b["key"]: b["detail_en"] for b in brokers.directory(rt)},
+            "broker_directory": brokers.directory(rt),
         }
 
     @app.get("/api/positions", dependencies=[Depends(auth)])
@@ -264,7 +336,7 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
         import shutil
         db = rt.data_dir / "titan.db"
         return {"llm": rt.router.status(),
-                "tokens_by_day": rt.store.q("SELECT substr(ts,1,10) day, tier, SUM(tokens_in+tokens_out) tokens "
+                "tokens_by_day": rt.store.q("SELECT substr(ts,1,10) AS day, tier, SUM(tokens_in+tokens_out) tokens "
                                             "FROM token_usage GROUP BY day, tier ORDER BY day DESC LIMIT 30"),
                 "workers": {"max": rt.workforce.max_workers, "active": rt.workforce.stats()["active_now"]},
                 "tasks_by_function": rt.store.q("SELECT function, COUNT(*) n, AVG(ms) avg_ms, SUM(status='error') errors, "
@@ -302,7 +374,7 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
         return {"catalog": [{"key": h.key, "ar": h.title_ar, "en": h.title_en, "source": h.source, "assumptions": h.assumptions,
                              "data": h.data, "falsify": h.falsify, "tradable_now": h.tradable_now,
                              "available": "crypto_daily" in h.needs} for h in lab.CATALOG],
-                "datasets": rt.store.q("SELECT hash, created, source, symbols, interval, start, end, bars, gaps, provenance "
+                "datasets": rt.store.q("SELECT hash, created, source, symbols, interval, start, \"end\", bars, gaps, provenance "
                                        "FROM lab_dataset ORDER BY created DESC LIMIT 10"),
                 "experiments": exps,
                 "markets": list(lab.MARKETS),
@@ -312,6 +384,35 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
     def research_run():
         f = rt.workforce.submit("research.run", use_cache=False, seed=rt.rng.randrange(1 << 30))
         return {"queued": True, "done": f.done()}
+
+    @app.get("/api/reports/markets", dependencies=[Depends(auth)])
+    def markets_report():
+        from titan.market.report import collect
+
+        try:
+            return collect(rt)
+        except TimeoutError:
+            raise HTTPException(504, "انتهت مهلة جلب تقرير الأسواق.") from None
+
+    @app.post("/api/ceo/ask", dependencies=[Depends(auth)])
+    def ceo_ask(body: CEOQuestion):
+        from titan.llm import ceo
+
+        if body.department is not None and body.department not in {d.key for d in DEPARTMENTS}:
+            raise HTTPException(422, "القسم المحدد غير موجود.")
+        key = os.environ.get("TITAN_SECRET_OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY")
+        if not key:
+            raise HTTPException(503, "مفتاح OpenAI غير مهيأ على الخادم.")
+        try:
+            report = markets_report()
+        except HTTPException as exc:
+            if exc.status_code != 504:
+                raise
+            report = {"status": "unavailable", "reason": exc.detail}
+        try:
+            return ceo.answer(key, body.question, body.department, report, rt.workforce.dept_stats())
+        except ceo.CEOUnavailable:
+            raise HTTPException(502, "تعذّر الحصول على رد من OpenAI. حاول مرة أخرى.") from None
 
     @app.get("/api/report", dependencies=[Depends(auth)])
     def report():
@@ -325,7 +426,7 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60) -
 
     @app.post("/api/kill/release", dependencies=[Depends(auth)])
     def release(request: Request, body: TokenBody):
-        auth(request, body.token)                 # failed re-entries count toward the lockout
+        _check_token(request, body.token)         # token re-entered even with a session; failures count
         try:
             rt.release_kill(body.token)          # token re-entered: second factor of intent
         except PermissionError as e:
