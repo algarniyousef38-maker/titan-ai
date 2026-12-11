@@ -1,0 +1,152 @@
+{
+ "income_statements": [
+  {
+   "period_end": "2024-03-31",
+   "period_type": "quarterly",
+   "revenue": 240,
+   "gross_profit": 96,
+   "operating_income": 48,
+   "net_income": 35,
+   "published_at": "2024-04-28T15:00:00+03:00"
+  },
+  {
+   "period_end": "2024-06-30",
+   "period_type": "quarterly",
+   "revenue": 245,
+   "gross_profit": 98,
+   "operating_income": 49,
+   "net_income": 37,
+   "published_at": "2024-07-29T15:00:00+03:00"
+  },
+  {
+   "period_end": "2024-09-30",
+   "period_type": "quarterly",
+   "revenue": 255,
+   "gross_profit": 102,
+   "operating_income": 51,
+   "net_income": 38,
+   "published_at": "2024-10-28T15:00:00+03:00"
+  },
+  {
+   "period_end": "2024-12-31",
+   "period_type": "annual",
+   "revenue": 1000,
+   "gross_profit": 400,
+   "operating_income": 200,
+   "net_income": 150,
+   "published_at": "2025-03-20T15:00:00+03:00"
+  },
+  {
+   "period_end": "2025-03-31",
+   "period_type": "quarterly",
+   "revenue": 260,
+   "gross_profit": 104,
+   "operating_income": 52,
+   "net_income": 40,
+   "published_at": "2025-04-25T15:00:00+03:00"
+  },
+  {
+   "period_end": "2025-06-30",
+   "period_type": "quarterly",
+   "revenue": 270,
+   "gross_profit": 108,
+   "operating_income": 54,
+   "net_income": 42,
+   "published_at": "2025-07-28T15:00:00+03:00"
+  },
+  {
+   "period_end": "2025-09-30",
+   "period_type": "quarterly",
+   "revenue": 280,
+   "gross_profit": 112,
+   "operating_income": 56,
+   "net_income": 44,
+   "published_at": "2025-10-27T15:00:00+03:00"
+  },
+  {
+   "period_end": "2025-12-31",
+   "period_type": "annual",
+   "revenue": 1100,
+   "gross_profit": 440,
+   "operating_income": 220,
+   "net_income": 170,
+   "published_at": "2026-03-18T15:00:00+03:00"
+  },
+  {
+   "period_end": "2026-03-31",
+   "period_type": "quarterly",
+   "revenue": 300,
+   "gross_profit": 120,
+   "operating_income": 60,
+   "net_income": 46,
+   "published_at": "2026-04-26T15:00:00+03:00"
+  },
+  {
+   "period_end": "2026-06-30",
+   "period_type": "quarterly",
+   "revenue": 310,
+   "gross_profit": 124,
+   "operating_income": 62,
+   "net_income": 48,
+   "published_at": "2026-07-27T15:00:00+03:00"
+  },
+  {
+   "period_end": "2026-09-30",
+   "period_type": "quarterly",
+   "revenue": 320,
+   "gross_profit": 128,
+   "operating_income": 64,
+   "net_income": 50
+  }
+ ],
+ "balance_sheets": [
+  {
+   "period_end": "2024-12-31",
+   "period_type": "annual",
+   "total_assets": 2000,
+   "total_equity": 1000,
+   "current_assets": 600,
+   "current_liabilities": 400,
+   "total_debt": 300,
+   "shares_outstanding": 100,
+   "published_at": "2025-03-20T15:00:00+03:00"
+  },
+  {
+   "period_end": "2025-12-31",
+   "period_type": "annual",
+   "total_assets": 2200,
+   "total_equity": 1100,
+   "current_assets": 700,
+   "current_liabilities": 400,
+   "total_debt": 280,
+   "shares_outstanding": 100,
+   "published_at": "2026-03-18T15:00:00+03:00"
+  },
+  {
+   "period_end": "2026-09-30",
+   "period_type": "quarterly",
+   "total_assets": 2300,
+   "total_equity": 1150,
+   "current_assets": 720,
+   "current_liabilities": 410,
+   "total_debt": 270,
+   "shares_outstanding": 100
+  }
+ ],
+ "cash_flows": [
+  {
+   "period_end": "2024-12-31",
+   "period_type": "annual",
+   "operating_cash_flow": 180,
+   "capital_expenditure": -60,
+   "published_at": "2025-03-20T15:00:00+03:00"
+  },
+  {
+   "period_end": "2025-12-31",
+   "period_type": "annual",
+   "operating_cash_flow": 210,
+   "capital_expenditure": -70,
+   "published_at": "2026-03-18T15:00:00+03:00"
+  }
+ ]
+}
