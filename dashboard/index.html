@@ -94,6 +94,7 @@ svg text{fill:var(--mute);font-size:10px}
 .hq3outer{position:relative}.hq3ov{position:absolute;inset-inline-start:10px;top:10px;max-width:min(360px,60%);background:#0d1320d9;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;color:#dfe6f3;pointer-events:none}
 .hq3ov b{color:#fff}.hq3ov i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-inline-end:4px;vertical-align:middle}
 .hq3load{position:absolute;inset-inline-end:10px;bottom:10px;background:#0d1320d9;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:12px;color:#dfe6f3}
+.agchat{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;margin:6px 0}.agmsg{padding:6px 8px;margin:4px 0;border-radius:8px;background:var(--panel)}.agmsg.me{background:rgba(79,140,255,.12)}.agform{display:flex;gap:6px}.agform input{flex:1;min-width:0}
 .hq3list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.hq3list button{font-size:12px}
 .hq3hint{font-size:12px;color:var(--mute);margin-top:6px}
 @media (max-width:600px){.big{font-size:20px}main{padding:10px}.hq3ov{position:static;max-width:none;margin-top:8px;pointer-events:auto}.hq3wrap{height:62vh;min-height:320px}}
@@ -157,7 +158,7 @@ const T={
  hq3_no_review:"لا توجد مراجعة مسجلة بعد",hq3_no_review_s:"تظهر الهيئة هنا فقط عند وجود قرار مسجل",hq3_last_review:"آخر مراجعة",hq3_approved:"معتمد",hq3_rejected:"مرفوض",
  hq3_yes:"موافقة",hq3_no:"اعتراض",hq3_vote_yes:"موافقة",hq3_vote_no:"اعتراض",hq3_empty_seat:"مقعد شاغر",hq3_more_ev:"طلب أدلة إضافية",
  hq3_more_ev_na:"غير مهيأ في النظام (الهيئة تسجل موافقة/اعتراض فقط)",hq3_lens:"زاوية المراجعة",hq3_notes:"المبررات",hq3_veto:"حق نقض",hq3_reviewers:"المراجعون (كُشفوا بعد القرار)",
- hq3_proposal:"المقترح",hq3_source:"مصدر البيانات",hq3_updated:"آخر تحديث",hq3_agent:"وكيل",hq3_running:"يعمل الآن",hq3_recent:"أنهى مهمة",hq3_function:"الوظيفة",
+ hq3_proposal:"المقترح",hq3_source:"مصدر البيانات",hq3_updated:"آخر تحديث",hq3_agent:"وكيل",hq3_running:"يعمل الآن",hq3_recent:"أنهى مهمة",hq3_function:"الوظيفة",ag_file:"ملف الوكيل",ag_role:"الدور",ag_tasks:"المهام المسجلة",ag_reports:"التقارير والنتائج",ag_errors:"الأخطاء المسجلة",ag_chat:"محادثة مع الوكيل",ag_send:"إرسال",ag_ph:"اسأل الوكيل عن مهامه ونتائجه…",ag_ro:"للقراءة فقط: الوكيل يجيب من سجلاته المحفوظة ولا ينفّذ أوامر تداول أو تغييرات.",ag_never:"لم يُفعَّل هذا الوكيل بعد: لا توجد مهام مسجلة.",ag_tier_algorithm:"إجابة من السجلات (بدون نموذج)",ag_tier_local:"نموذج محلي: نص مولَّد غير مُتحقق",ag_counts:"الحالات",ag_models:"النماذج المستخدمة لهذه الوظيفة",ag_you:"أنت",ag_open:"فتح ملف الوكيل",
  hq3_people:"الشخصيات = وكلاء سجّلوا مهمة خلال آخر {m} دقيقة فقط",hq3_loading:"تحميل الشخصيات",hq3_ready:"الشخصيات جاهزة",hq3_err:"تعذر تحميل الشخصيات",
  hq3_keys:"لوحة المفاتيح: 0 اللوبي · 1-4 الطوابق · E الخارج · R قاعة المراجعة · الأسهم للدوران · Esc رجوع",hq3_reduce:"تقليل الحركة",
  hq3_nowebgl:"المتصفح لا يدعم WebGL — عرض ثنائي الأبعاد",hq3_offices:"مكاتب هذا الطابق",hq3_blockers:"الأخطاء والعوائق",hq3_market:"السوق المرتبط",
@@ -193,7 +194,7 @@ const T={
  hq3_no_review:"No review recorded yet",hq3_no_review_s:"The board appears only when a decision is recorded",hq3_last_review:"Last review",hq3_approved:"Approved",hq3_rejected:"Rejected",
  hq3_yes:"approve",hq3_no:"object",hq3_vote_yes:"Approve",hq3_vote_no:"Object",hq3_empty_seat:"Empty seat",hq3_more_ev:"Request more evidence",
  hq3_more_ev_na:"not configured (the board records approve/reject only)",hq3_lens:"Lens",hq3_notes:"Reasons",hq3_veto:"veto",hq3_reviewers:"Reviewers (revealed after the decision)",
- hq3_proposal:"Proposal",hq3_source:"Data source",hq3_updated:"Last update",hq3_agent:"Agent",hq3_running:"running now",hq3_recent:"finished a task",hq3_function:"Function",
+ hq3_proposal:"Proposal",hq3_source:"Data source",hq3_updated:"Last update",hq3_agent:"Agent",hq3_running:"running now",hq3_recent:"finished a task",hq3_function:"Function",ag_file:"Agent file",ag_role:"Role",ag_tasks:"Recorded tasks",ag_reports:"Reports and results",ag_errors:"Recorded errors",ag_chat:"Talk to the agent",ag_send:"Send",ag_ph:"Ask the agent about its tasks and results…",ag_ro:"Read-only: the agent answers from its stored records and never places orders or changes anything.",ag_never:"This agent has not been activated yet: no recorded tasks.",ag_tier_algorithm:"answer from records (no model)",ag_tier_local:"local model: generated, unverified",ag_counts:"Statuses",ag_models:"Models used for this function",ag_you:"You",ag_open:"Open agent file",
  hq3_people:"Figures = agents that logged a task in the last {m} minutes only",hq3_loading:"Loading figures",hq3_ready:"Figures ready",hq3_err:"Could not load figures",
  hq3_keys:"Keys: 0 lobby · 1-4 floors · E exterior · R review hall · arrows orbit · Esc back",hq3_reduce:"Reduce motion",
  hq3_nowebgl:"WebGL not available — showing 2D",hq3_offices:"Offices on this floor",hq3_blockers:"Errors & blockers",hq3_market:"Linked market",
@@ -431,9 +432,10 @@ async function openDept(k){
  <h3>${t("hq3_blockers")}</h3><table>${(x?.recent_tasks||[]).filter(r=>r.status==="error"||r.status==="blocked").map(r=>`<tr><td>${ftime(r.ts)}</td><td class="mono">${esc(r.agent_code)}</td><td class="${r.status==="error"?"neg":"warn"}">${esc(r.status)}: ${esc(r.summary)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table>
  <h3>${t("decisions")}</h3><table>${(x?.decisions||[]).map(r=>`<tr><td>${ftime(r.ts)}</td><td class="mono">${esc(r.kind)}</td><td>${esc(r.subject)}</td><td>${esc(r.outcome)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table>
  <h3>${t("recent")}</h3><table>${(x?.recent_tasks||[]).map(r=>`<tr><td>${ftime(r.ts)}</td><td class="mono">${esc(r.agent_code)}</td><td><span class="dot ${esc(r.status)}"></span>${esc(r.summary)}</td><td>${r.ms}ms</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table>
- <h3>${t("agents")}</h3><table><tr><th>ID</th><th>role</th><th>${t("tasks")}</th><th>err</th><th>${t("time")}</th></tr>${(x?.agents||[]).map(a=>`<tr><td class="mono">${esc(a.code)}</td><td>${esc(a.role)}</td><td>${a.tasks_done}</td><td>${a.errors}</td><td>${ftime(a.last_active)}</td></tr>`).join("")}</table>
+ <h3>${t("agents")}</h3><table><tr><th>ID</th><th>role</th><th>${t("tasks")}</th><th>err</th><th>${t("time")}</th></tr>${(x?.agents||[]).map(a=>`<tr><td class="mono"><a href="#" class="aglink" data-c="${esc(a.code)}" title="${esc(t("ag_open"))}">${esc(a.code)}</a></td><td>${esc(a.role)}</td><td>${a.tasks_done}</td><td>${a.errors}</td><td>${ftime(a.last_active)}</td></tr>`).join("")}</table>
  <p class="sub">${t("hq3_source")}: /api/departments/${esc(k)}/agents · task_log · decisions — ${t("hq3_updated")}: ${ftime(new Date().toISOString())}</p>`;
  $("#dClose").onclick=()=>$("#drawer").classList.remove("open");
+ document.querySelectorAll("#drawerIn .aglink").forEach(el=>el.onclick=ev=>{ev.preventDefault();openAgent(el.dataset.c,k)});
  $("#drawer").classList.add("open");$("#dClose").focus()}
 
 // ---------------------------------------------------------------- virtual HQ 3D (Three.js; static/hq3d/hq3d.js)
@@ -487,15 +489,37 @@ function hq3Go(v){HQ3.view=v;if(HQ3.api)HQ3.api.setView(v);render()}
 function hq3Keys(e){const k=e.key.toLowerCase();const map={"0":"lobby","1":"floor1","2":"floor2","3":"floor3","4":"floor4",e:"exterior",r:"hall"};
  if(map[k]){e.preventDefault();hq3Go(map[k]);HQ3.host.focus()}
  else if(k==="escape"&&HQ3.view!=="exterior"){e.preventDefault();const v=HQ3.view;hq3Go(v.startsWith("unit:")?"floor"+(D.hq.floors.find(f=>f.units.includes(v.slice(5)))||{floor:1}).floor:"exterior");HQ3.host.focus()}}
-function hq3Agent(m){const a=m.a||{},u=D.hq?.units?.[m.unit]||{};
- $("#drawerIn").innerHTML=`<button class="btn" id="dClose" aria-label="close">✕</button><h2>${t("hq3_agent")} <span class="mono">${esc(m.code)}</span></h2>
- <table><tr><td>${t("dept")}</td><td>#${u.num} ${esc(L==="ar"?u.ar:u.en)}</td></tr>
- <tr><td>${t("state")}</td><td>${a.running?`<span class="dot live"></span>${t("hq3_running")}`:`<span class="dot ok"></span>${t("hq3_recent")} · ${ftime(a.ts)}`}</td></tr>
- <tr><td>${t("hq3_function")}</td><td class="mono">${esc(a.function)}</td></tr><tr><td>${t("status")}</td><td>${esc(a.status||t("unavailable"))}</td></tr>
- <tr><td>${t("lastact")}</td><td>${a.summary?esc(a.summary):`<span class="warn">${t("unavailable")}</span>`}</td></tr></table>
- <p><button class="btn" id="dUnit">${t("dept")}: ${esc(L==="ar"?u.ar:u.en)}</button></p>
- <p class="sub">${t("hq3_source")}: task_log (${t("hq3_people").replace("{m}",D.hq.recent_window_min)}) — ${t("hq3_updated")}: ${ftime(D.hq.generated_at)}</p>`;
- $("#dClose").onclick=()=>$("#drawer").classList.remove("open");$("#dUnit").onclick=()=>openDept(m.unit);$("#drawer").classList.add("open");$("#dClose").focus()}
+function hq3Agent(m){openAgent(m.code,m.unit)}
+async function openAgent(code,unit){
+ $("#drawerIn").innerHTML=`<button class="btn" id="dClose" aria-label="close">✕</button><h2>${t("ag_file")} <span class="mono">${esc(code)}</span></h2><p class="sub">…</p>`;
+ $("#dClose").onclick=()=>$("#drawer").classList.remove("open");$("#drawer").classList.add("open");
+ let p;try{p=await api(`/api/agents/${encodeURIComponent(code)}`)}catch(e){$("#drawerIn").insertAdjacentHTML("beforeend",`<p class="warn">${t("unavailable")}</p>`);return}
+ const a=p.agent,na=`<span class="warn">${t("unavailable")}</span>`,nm=o=>esc(L==="ar"?o.ar:o.en);
+ const tierTag=h=>h.speaker==="agent"?`<span class="tag">${esc(t("ag_tier_"+h.tier)||h.tier)}${h.model?" · "+esc(h.model):""}</span>`:"";
+ const chatHtml=()=>p.chat.map(h=>`<div class="agmsg ${h.speaker==="owner"?"me":"ag"}"><b>${h.speaker==="owner"?t("ag_you"):esc(a.code)}</b> ${tierTag(h)} <span class="sub">${ftime(h.ts)}</span><div>${esc(h.text)}</div></div>`).join("");
+ $("#drawerIn").innerHTML=`<button class="btn" id="dClose" aria-label="close">✕</button><h2>${t("ag_file")} <span class="mono">${esc(a.code)}</span></h2>
+ <table><tr><td>${t("dept")}</td><td>#${p.dept.num} ${nm(p.dept)}</td></tr>
+ <tr><td>${t("ag_role")}</td><td>${nm(p.role)}</td></tr><tr><td>${t("hq3_function")}</td><td class="mono">${esc(a.function)}</td></tr>
+ <tr><td>${t("state")}</td><td>${p.running?`<span class="dot live"></span>${t("hq3_running")}`:p.activated?`<span class="dot ok"></span>${t("lastact")}: ${ftime(a.last_active)}`:`<span class="warn">${t("ag_never")}</span>`}</td></tr>
+ <tr><td>${t("tasks")}</td><td>${a.tasks_done} · err ${a.errors}</td></tr>
+ <tr><td>${t("ag_counts")}</td><td>${Object.entries(p.status_counts).map(([k,v])=>`<span class="tag">${esc(k)}: ${v}</span>`).join("")||na}</td></tr></table>
+ <h3>${t("ag_chat")}</h3><p class="sub">${t("ag_ro")}</p><div id="agChat" class="agchat" aria-live="polite">${chatHtml()}</div>
+ <form id="agForm" class="agform"><input id="agIn" maxlength="1000" autocomplete="off" placeholder="${esc(t("ag_ph"))}" aria-label="${esc(t("ag_chat"))}"><button class="btn" id="agSend">${t("ag_send")}</button></form>
+ <h3>${t("ag_reports")}</h3><table>${p.reports.map(r=>`<tr><td>${ftime(r.ts)}</td><td>${esc(r.summary)}</td></tr>`).join("")||`<tr><td>${na}</td></tr>`}</table>
+ <h3>${t("ag_tasks")}</h3><table>${p.tasks.map(r=>`<tr><td>${ftime(r.ts)}</td><td><span class="dot ${esc(r.status)}"></span>${esc(r.status)}${r.cached?" (cache)":""}</td><td>${esc(r.summary)||na}</td><td>${r.ms}ms</td></tr>`).join("")||`<tr><td>${na}</td></tr>`}</table>
+ <h3>${t("ag_errors")}</h3><table>${p.errors.map(r=>`<tr><td>${ftime(r.ts)}</td><td class="neg">${esc(r.message)}</td></tr>`).join("")||`<tr><td>${t("none")}</td></tr>`}</table>
+ <h3>${t("ag_models")}</h3><p>${p.models_for_function.map(x=>`<span class="tag mono">${esc(x.tier)}: ${esc(x.model)} ×${x.calls}</span>`).join("")||na}</p>
+ <p>${unit||p.dept.key?`<button class="btn" id="dUnit">${t("dept")}: ${nm(p.dept)}</button>`:""}</p>
+ <p class="sub">${t("hq3_source")}: ${esc(p.source)} — ${t("hq3_updated")}: ${ftime(p.generated_at)}</p>`;
+ const box=$("#agChat");box.scrollTop=box.scrollHeight;
+ $("#dClose").onclick=()=>$("#drawer").classList.remove("open");$("#dUnit")&&($("#dUnit").onclick=()=>openDept(p.dept.key));
+ $("#agForm").onsubmit=async ev=>{ev.preventDefault();const v=$("#agIn").value.trim();if(!v)return;$("#agSend").disabled=true;
+  p.chat.push({speaker:"owner",text:v,ts:new Date().toISOString()});box.innerHTML=chatHtml();$("#agIn").value="";
+  try{const r=await api(`/api/agents/${encodeURIComponent(a.code)}/chat`,{method:"POST",body:JSON.stringify({message:v,lang:L})});
+   p.chat.push({speaker:"agent",text:r.reply,tier:r.tier,model:r.model,ts:new Date().toISOString()})}
+  catch(e){p.chat.push({speaker:"agent",text:t("unavailable"),tier:"algorithm",ts:new Date().toISOString()})}
+  box.innerHTML=chatHtml();box.scrollTop=box.scrollHeight;$("#agSend").disabled=false;$("#agIn").focus()};
+ $("#agIn").focus()}
 function hq3Review(rv,seat){
  const body=!rv?`<p class="warn">${t("hq3_no_review")}</p><p class="sub">${t("hq3_no_review_s")}</p>`:`
  <table><tr><td>${t("hq3_last_review")}</td><td><b>${esc(rv.subject)}</b> · ${ftime(rv.ts)}</td></tr>

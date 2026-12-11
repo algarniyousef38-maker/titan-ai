@@ -11,11 +11,16 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
 const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 
 // Screenshots are documentation, taken from the real UI. Under software WebGL (CI) a frame can take
-// seconds while figures animate, so pause the render loop for the capture and allow a longer timeout.
+// seconds while figures animate, and Playwright's page.screenshot can then hang in its "waiting for
+// fonts" step. Pause the render loop and capture through the DevTools protocol directly (no font wait).
 async function shot(p, path) {
   await p.evaluate(() => window.__hq3 && window.__hq3.stop());
-  try { await p.screenshot({ path, timeout: 90000 }); }
-  finally { await p.evaluate(() => window.__hq3 && window.__hq3.start()); }
+  try {
+    const cdp = await p.context().newCDPSession(p);
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path, Buffer.from(data, 'base64'));
+    await cdp.detach();
+  } finally { await p.evaluate(() => window.__hq3 && window.__hq3.start()); }
 }
 
 async function login(page) {
@@ -48,7 +53,10 @@ const canvasVariety = page => page.evaluate(() => window.__hq3.pixelVariety());
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   const errors = [];
-  page.on('pageerror', e => errors.push(String(e)));
+  const failed = [];
+  page.on('requestfailed', r => failed.push(r.url().replace(base, '') + ' ' + (r.failure() || {}).errorText));
+  page.on('pageerror', e => errors.push(String(e) + (e.stack ? ' @ ' + e.stack.split('\n').slice(1, 4).join(' ') : '')
+                                        + (failed.length ? ' [failed requests: ' + failed.slice(-5).join(', ') + ']' : '')));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 
   await login(page);
@@ -122,6 +130,36 @@ const canvasVariety = page => page.evaluate(() => window.__hq3.pixelVariety());
   ok(await page.evaluate(() => window.__hq3.getView()) === 'unit:crypto', 'office button focuses the office');
   await shot(page, shots + '/hq3d_office_ar.png');
 
+  // agent file + read-only chat, from the real API
+  {
+    const code = await page.evaluate(() => Object.values(D.hq.units).flatMap(u => u.recent_agents).find(a => a.ts)?.code);
+    ok(!!code, 'an agent with recorded activity exists');
+    await page.evaluate(c => openAgent(c), code);
+    await page.waitForSelector('#agForm', { timeout: 60000 });
+    const api = await page.evaluate(async c => (await api('/api/agents/' + c)), code);
+    const txt = await page.textContent('#drawerIn');
+    ok(txt.includes(code) && txt.includes('المهام المسجلة') && api.tasks.length > 0 &&
+       api.tasks.slice(0, 3).every(r => !r.summary || txt.includes(r.summary.slice(0, 20))), 'agent file lists its recorded tasks from the API');
+    ok(txt.includes('للقراءة فقط'), 'agent chat is marked read-only');
+    const ask = async q => {
+      const n = await page.$$eval('#agChat .agmsg.ag', m => m.length);
+      await page.fill('#agIn', q);
+      await page.$eval('#agSend', b => b.click());
+      for (let k = 0; k < 600; k++) {     // up to 60 s under software WebGL
+        const m = await page.$$eval('#agChat .agmsg.ag', m => m.map(x => x.textContent));
+        if (m.length > n) return m[m.length - 1];
+        await page.waitForTimeout(100);
+      }
+      return '';
+    };
+    const reply = await ask('ما آخر مهمة أنجزتها؟');
+    ok(reply.includes(code) && reply.includes('آخر مهمة'), 'agent answers from its records' + (reply.includes(code) ? '' : ' :: ' + reply.slice(0, 200)));
+    const refusal = await ask('اشتر BTC الآن');
+    ok(refusal.includes('للقراءة فقط'), 'agent refuses to act (read-only)');
+    await shot(page, shots + '/hq3d_agent_chat_ar.png');
+    await page.keyboard.press('Escape');
+  }
+
   // review panel (when a review exists)
   if (expectReview) {
     await page.evaluate(() => document.querySelector('.hq3views button[data-v="hall"]').click()); await settle(page);
@@ -137,6 +175,9 @@ const canvasVariety = page => page.evaluate(() => window.__hq3.pixelVariety());
   ok(await page.evaluate(() => localStorage.getItem('titan.reduced')) === '1', 'reduce-motion preference stored');
   await press(page, '#hqm2'); await page.waitForSelector('#hq .office');
   ok((await page.$$('#hq .office')).length === 20, '2D fallback shows the 20 units');
+  // let in-flight avatar/animation downloads finish first: a reload aborts them and the browser then
+  // reports "TypeError: Failed to fetch" from three's loaders, which is navigation noise, not an app error
+  for (let i = 0; i < 900 && await page.evaluate(() => HQ3.assets && HQ3.assets.status === 'loading'); i++) await page.waitForTimeout(100);
   await page.evaluate(() => window.__hq3 && window.__hq3.stop()); await page.reload({ waitUntil: 'domcontentloaded', timeout: 90000 }); await page.waitForSelector('#nav button[data-tab="hq"]', { timeout: 90000 }); await page.click('#nav button[data-tab="hq"]');
   await page.waitForSelector('#hq .office');
   ok(await page.evaluate(() => localStorage.getItem('titan.hqmode')) === '2d', '2D choice persists across reload');
