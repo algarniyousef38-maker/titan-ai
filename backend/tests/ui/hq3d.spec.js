@@ -11,11 +11,16 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
 const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 
 // Screenshots are documentation, taken from the real UI. Under software WebGL (CI) a frame can take
-// seconds while figures animate, so pause the render loop for the capture and allow a longer timeout.
+// seconds while figures animate, and Playwright's page.screenshot can then hang in its "waiting for
+// fonts" step. Pause the render loop and capture through the DevTools protocol directly (no font wait).
 async function shot(p, path) {
   await p.evaluate(() => window.__hq3 && window.__hq3.stop());
-  try { await p.screenshot({ path, timeout: 90000 }); }
-  finally { await p.evaluate(() => window.__hq3 && window.__hq3.start()); }
+  try {
+    const cdp = await p.context().newCDPSession(p);
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path, Buffer.from(data, 'base64'));
+    await cdp.detach();
+  } finally { await p.evaluate(() => window.__hq3 && window.__hq3.start()); }
 }
 
 async function login(page) {
