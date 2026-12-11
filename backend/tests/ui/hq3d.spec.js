@@ -53,7 +53,10 @@ const canvasVariety = page => page.evaluate(() => window.__hq3.pixelVariety());
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   const errors = [];
-  page.on('pageerror', e => errors.push(String(e)));
+  const failed = [];
+  page.on('requestfailed', r => failed.push(r.url().replace(base, '') + ' ' + (r.failure() || {}).errorText));
+  page.on('pageerror', e => errors.push(String(e) + (e.stack ? ' @ ' + e.stack.split('\n').slice(1, 4).join(' ') : '')
+                                        + (failed.length ? ' [failed requests: ' + failed.slice(-5).join(', ') + ']' : '')));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 
   await login(page);
