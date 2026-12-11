@@ -27,6 +27,8 @@ are verified on the owner's machine.
 | `backend/titan/company/` | 20 departments, 100k agent registry, worker pool, review board, self-improvement, runtime |
 | `backend/titan/api/`, `dashboard/` | Command center (AR/EN) |
 | `backend/tests/` | pytest suite |
+| `backend/titan/api/` | Read-only FastAPI for the dashboard (GET only) |
+| `frontend/` | Next.js dashboard, Arabic/English, paper-only (see `frontend/README.md`) |
 
 ## Run the tests (Windows PowerShell)
 
