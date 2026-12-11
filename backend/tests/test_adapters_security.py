@@ -95,3 +95,17 @@ def test_gateway_refuses_environment_mismatch():
     r = gw.submit(order(environment=Environment.LIVE), quote(), NOW)
     assert "NO_BROKER_FOR_ACCOUNT_ENVIRONMENT" in r.decision.reasons
     assert broker.events == []
+
+
+def test_logging_filter_scrubs_secrets(caplog):
+    import logging
+    from titan.security.secrets import RedactingFilter
+    f = RedactingFilter(["s3cr3tvalue"])
+    log = logging.getLogger("titan.test")
+    log.addFilter(f)
+    with caplog.at_level(logging.INFO, logger="titan.test"):
+        log.info("GET /api/v3/order?symbol=BTCUSDT&signature=abcdef&x=1 key %s", "s3cr3tvalue")
+        log.info("headers {'X-API-Key': 'k123', 'Accept': 'json'}")
+    text = caplog.text
+    assert "abcdef" not in text and "s3cr3tvalue" not in text and "k123" not in text
+    assert "signature=***" in text

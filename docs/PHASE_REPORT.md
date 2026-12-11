@@ -48,7 +48,43 @@ Defender and firewall state.
 - SAHMK plan and API key; data licence terms
 - Decision on capital split across markets (see ADR-001)
 
-## Next executable step
+## Phase 3 — Dependency and security audit · **done**
 
-Owner runs `scripts/inspect-windows.ps1` and pastes the JSON. Then Phase 3
-(dependency audit) and Phase 4 (IBKR paper + Binance testnet + SAHMK adapters).
+See `docs/SECURITY_AUDIT.md`. Dependencies pinned in `backend/requirements.txt`;
+`pip-audit`: no known vulnerabilities. Logging redaction filter added.
+
+## Phase 4 — Connectors · **partial**
+
+| Connector | Built | Verified against live service? |
+|---|---|---|
+| Binance public data (spot quotes/bars, futures funding/OI) | Yes — `adapters/binance_market.py` | **No.** The sandbox's network blocks Binance hosts. Parsers follow the official docs and are contract-tested; run `scripts/smoke_test_connectors.py` on your PC to verify |
+| SAHMK last price | Yes — `SahmkDataAdapter.last_price` | **No** (host blocked, no key). Historical bars wait for a captured real response because the docs don't publish field names |
+| IBKR TWS socket client | Not yet | Needs IB Gateway on your PC |
+| Binance account / testnet orders | Key gate only | Needs testnet keys |
+| Saudi execution | Disabled | No authorized API |
+
+The forming (incomplete) kline is dropped so research never sees partial bars.
+Binance bookTicker has no exchange timestamp; quotes carry local receive time
+and are tagged `binance:recv_ts`.
+
+## Phase 5 — Research engine + backtester · **first slice done**
+
+- `research/indicators.py`: SMA, EMA, RSI (Wilder), MACD, ATR (Wilder), Bollinger
+  (bandwidth, %b), VWAP with session reset, realized vol, z-score, relative strength.
+  Look-ahead test: values before a cut never change when future rows are added.
+- `research/backtest.py`: signals at close t, fills at open t+1; fee + half-spread
+  + slippage per unit turnover; fixed per-order and monthly costs; long-only and
+  1× gross by default; buy-and-hold benchmark; walk-forward splits with embargo.
+- Not yet: GARCH, regimes, cointegration, options pricing/Greeks, Monte Carlo,
+  fundamentals/DCF.
+
+### Test results (2026-12-05)
+
+`pytest`: **90 passed, 0 failed** (Linux, Python 3.13). Not yet run on Windows.
+
+## Next executable steps
+
+1. Owner: run `scripts/inspect-windows.ps1` (Phase 1) and
+   `scripts/smoke_test_connectors.py` (verifies Binance/SAHMK on the real network).
+2. Build: options pricing (Black-Scholes, Greeks, IV solver), GARCH/regime/
+   cointegration modules, IBKR socket client (needs IB Gateway paper on owner PC).
