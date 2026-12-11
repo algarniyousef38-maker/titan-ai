@@ -158,3 +158,31 @@ class EdgarFacts:
                 last = max(annual, key=lambda u: u["end"])
                 out[tag] = {"value": last["val"], "period_end": last["end"], "filed": last["filed"]}
         return out
+
+
+class YahooDaily:
+    """Saudi (Tadawul, e.g. 2222.SR, ^TASI.SR) and US daily bars from Yahoo's chart
+    endpoint: free, keyless, unofficial and delayed (personal-use terms). Bars are
+    marked "yahoo-delayed"; like Stooq, they are for monitoring and research only
+    and are never used as quotes for orders."""
+
+    def __init__(self, fetch=None, days: int = 600):
+        from titan.market import history as _h
+        self._h = _h
+        self._fetch = fetch or _h._get
+        self._days = days
+        self.last_error: str | None = None
+        self.last_ok: datetime | None = None
+
+    def bars(self, symbol: str) -> list[Bar]:
+        from datetime import timedelta
+        start = (datetime.now(timezone.utc) - timedelta(days=self._days)).date()
+        try:
+            s = self._h.yahoo_daily(symbol, start, fetch=self._fetch)
+        except self._h.HistoryError as e:
+            self.last_error = f"{symbol}: {e}"[:300]
+            raise FeedError(self.last_error)
+        self.last_error, self.last_ok = None, datetime.now(timezone.utc)
+        return [Bar(datetime.fromisoformat(d).replace(tzinfo=timezone.utc), Decimal(str(c)), Decimal(str(c)),
+                    Decimal(str(c)), Decimal(str(c)), Decimal(0), "yahoo-delayed")
+                for d, c in zip(s.dates, s.raw_close)]

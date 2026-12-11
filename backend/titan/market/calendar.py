@@ -27,8 +27,16 @@ US_EARLY_CLOSE = {date(2026, 11, 27), date(2026, 12, 24), date(2027, 11, 26)}
 US_YEARS_COMPLETE = {2026, 2027}
 
 # Fill from official Saudi Exchange announcements only (Eid al-Fitr, Eid al-Adha, Founding Day, National Day).
-SAUDI_HOLIDAYS: set[date] = set()
-SAUDI_YEARS_COMPLETE: set[int] = set()
+SAUDI_HOLIDAYS: set[date] = {
+    # 2026 (trading days closed), from Saudi Exchange announcements:
+    date(2026, 2, 22),                                   # Founding Day (Sun); announced 2026-02-09
+    date(2026, 3, 17), date(2026, 3, 18), date(2026, 3, 19), date(2026, 3, 22), date(2026, 3, 23),
+    # ^ Eid al-Fitr: last trading day Mon 16 Mar, resume Tue 24 Mar (saudiexchange.sa notice 2026-02-09)
+    date(2026, 5, 24), date(2026, 5, 25), date(2026, 5, 26), date(2026, 5, 27), date(2026, 5, 28),
+    # ^ Eid al-Adha: last trading day Thu 21 May, resume Sun 31 May (Mubasher, Tadawul announcement)
+    date(2026, 9, 23),                                   # National Day (saudiexchange.sa notice 2026-09-02)
+}
+SAUDI_YEARS_COMPLETE: set[int] = {2026}                 # 2027 stays incomplete until announced (fail closed)
 
 
 @dataclass(frozen=True)

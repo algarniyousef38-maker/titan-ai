@@ -270,6 +270,17 @@ def build_handlers(rt) -> dict:
         return ok("saudi.monitor", {"rows": rows, "errors": errs, "source": rt.free.name, "note": note},
                   "تداول (متأخر): " + ", ".join(f"{r['symbol']} {r['price']:.2f} ({r['chg_1d'] or 0:+.2%})" for r in rows))
 
+    def research_markets():
+        """Multi-market lab (research/markets.py) on fresh daily history. Research only: the report is
+        stored and appended to mkt_run; nothing is routed to execution and nothing is auto-promoted."""
+        from titan.research import markets as MK
+        rep = MK.run_all()
+        rid = MK.record_run(rt.store, rep)
+        sup = [f"{e['market']}/{e['hypothesis']}" for e in rep["experiments"] if e["verdict"] == "supported"]
+        n = len(rep["experiments"])
+        return ok("research.markets", {"run_id": rid, "experiments": n, "supported": sup},
+                  f"{n} experiments, {len(sup)} supported ({MK.PROTOCOL_VERSION})")
+
     def macro_monitor():
         if not rt.secrets_has("fred_api_key"):
             return blocked("macro.monitor", "FRED API key not set (free at fred.stlouisfed.org)")
@@ -434,4 +445,5 @@ def build_handlers(rt) -> dict:
         "security.audit": security_audit, "compliance.audit": compliance_audit,
         "strategy.mutate": strategy_mutate, "improve.evaluate": improve_evaluate,
         "exec.health": exec_health, "exec.report": exec_report, "research.run": research_run,
+        "research.markets": research_markets,
     }

@@ -8,7 +8,8 @@ with SAHMK before any data is shown outside the owner's own screen.
 
 Execution: no documented, authorized retail trading API from a Saudi
 broker has been verified for the owner's account. SaudiBrokerAdapter is
-therefore UNAVAILABLE. One documented alternative to evaluate: IBKR
+therefore UNAVAILABLE. Candidate for a future adapter: Derayah OpenAPI / FIX (needs a contract
+and verification). Paper trading for Tadawul uses titan.unified.execution.SaudiPaperSimulator. One documented alternative to evaluate: IBKR
 advertises Saudi Exchange access for foreign retail clients through
 the normal IBKR account (trading permission "Stocks > Saudi Arabia");
 if granted on the owner's account, Saudi equities could route through

@@ -1,0 +1,48 @@
+# Read-only market connectivity probe + reproducible strategy research.
+# No secrets, no keys, no broker access: public market data only.
+# Output (probe.json, report.json, report.md) is uploaded as an artifact.
+name: market-research
+on:
+  push:
+    branches: ["claude/**", "feat/**"]
+    paths:
+      - "backend/titan/research/markets.py"
+      - "backend/titan/market/history.py"
+      - "backend/titan/market/probe.py"
+      - ".github/workflows/market-research.yml"
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: market-research-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e .
+      - name: Connectivity probe (read-only)
+        run: mkdir -p ../research-out && (python -m titan.market.probe --no-ibkr --json ../research-out/probe.json || true)
+        shell: bash
+        env:
+          PYTHONUNBUFFERED: "1"
+      - name: Strategy research (backtest, walk-forward, holdout, costs)
+        run: |
+          mkdir -p ../research-out
+          python -m titan.research.markets --out ../research-out
+          echo "commit=${GITHUB_SHA} run=${GITHUB_RUN_ID}" > ../research-out/provenance.txt
+      - name: Summary
+        run: cat ../research-out/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: market-research-${{ github.run_id }}
+          path: research-out/
+          retention-days: 90

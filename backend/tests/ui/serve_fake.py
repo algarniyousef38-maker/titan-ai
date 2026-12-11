@@ -33,5 +33,24 @@ if "--with-review" in sys.argv:
     verdict = run_board(rt.workforce, proposal)
     rt.store.decision("review_board", "TEST/USDT", "approved" if verdict["approved"] else "rejected",
                       {"proposal": {k: v for k, v in proposal.items() if k != "forecast"}, "verdict": verdict})
+if "--with-markets" in sys.argv:
+    # Fixture only: one multi-market research run on synthetic series, through the real lab code.
+    import random as _r
+    from titan.market.history import Series
+    from titan.research import markets as MK
+
+    from datetime import date, timedelta
+
+    def _fake(market):
+        days = [(date(2019, 1, 1) + timedelta(days=d)).isoformat() for d in range(1500)]
+        out = []
+        for k, s in enumerate(MK.UNIVERSES[market]["symbols"]):
+            g, c = _r.Random(k + 1), [100.0]
+            for _ in range(1499):
+                c.append(c[-1] * (1 + g.gauss(0.0003, 0.012)))
+            out.append(Series(s, "fixture", days, c, c))
+        return out, {}
+    rep = MK.run_all(loader=_fake)
+    MK.record_run(rt.store, rep)
 pathlib.Path(tok_file).write_text(rt.owner_token)
 uvicorn.run(create_app(rt, start_loop=False), host="127.0.0.1", port=port, log_level="warning")

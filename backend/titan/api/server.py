@@ -25,6 +25,8 @@ from titan.adapters import registry as brokers
 from titan.company.departments import DEPARTMENTS, PERMISSIONS
 from titan.company.runtime import ACCOUNT, CompanyRuntime
 from titan.config import IBKR_OPTIONS_MAX_SAR, PLANNING_CAPITAL_SAR
+from titan.unified.execution import paper_trading_enabled
+from titan.unified.sessions import MarketSessionManager
 
 DASH = Path(__file__).resolve().parents[3] / "dashboard" / "index.html"
 CMDS = DASH.with_name("commands.html")
@@ -48,6 +50,14 @@ class TokenBody(BaseModel):
 class KillBody(BaseModel):
     reason: str = "owner pressed emergency stop"
     flatten: bool = False
+
+
+def _canon(s: str) -> str:
+    from titan.unified.symbols import SymbolError, canonical
+    try:
+        return canonical(s)
+    except SymbolError:
+        return s
 
 
 class CEOQuestion(BaseModel):
@@ -313,6 +323,14 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
                        "forecasts": rt.forecasts, "bars_quality": {k: {"ok": v[0], "issue": v[1]} for k, v in rt.bars_ok.items()}},
             "us": {"source": type(rt.stooq).__name__ + " (delayed EOD)", "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat()}
                                                             for s, b in rt.us_bars.items()}, "last_error": rt.stooq.last_error},
+            "saudi": {"source": (getattr(rt.free, "name", None) or "not configured") + " (delayed, research only)",
+                      "last": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat(),
+                                   "symbol": _canon(s), "currency": "SAR"}
+                               for s, b in rt.eq_bars.items() if s.upper().endswith(".SR")},
+                      "last_error": getattr(rt.free, "last_error", None)},
+            "us_unified": {s: {"close": float(b[-1].close), "date": b[-1].ts.date().isoformat(), "symbol": _canon(s),
+                               "currency": "USD"} for s, b in rt.us_bars.items()},
+            "unified_sessions": MarketSessionManager().all(),
             "brokers": {b["key"]: b["detail_en"] for b in brokers.directory(rt)},
             "broker_directory": brokers.directory(rt),
         }
@@ -384,6 +402,41 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
     def research_run():
         f = rt.workforce.submit("research.run", use_cache=False, seed=rt.rng.randrange(1 << 30))
         return {"queued": True, "done": f.done()}
+
+    @app.get("/api/research/markets", dependencies=[Depends(auth)])
+    def research_markets():
+        """Multi-market lab (Saudi, US, crypto): latest stored report + run history. Research only."""
+        from titan.research import markets as MK
+        return {"protocol": MK.PROTOCOL_VERSION, "runs": MK.latest_runs(rt.store), "latest": MK.latest_report(rt.store),
+                "forward": (fw := MK.forward_performance(MK.forward_rows(rt.store))),
+                "readiness": MK.readiness(MK.latest_report(rt.store), fw),
+                "hypotheses": [{"key": h.key, "ar": h.ar, "source": h.source} for h in MK.HYPOTHESES]}
+
+    @app.post("/api/research/markets/run", dependencies=[Depends(auth)])
+    def research_markets_run():
+        f = rt.workforce.submit("research.markets", use_cache=False)
+        return {"queued": True, "done": f.done()}
+
+    @app.get("/api/unified/sessions", dependencies=[Depends(auth)])
+    def unified_sessions():
+        return MarketSessionManager().all()
+
+    @app.get("/api/unified/providers", dependencies=[Depends(auth)])
+    def unified_providers():
+        return {"providers": rt.data_router.status(), "paper_trading": paper_trading_enabled(),
+                "live_routing": "not available in code"}
+
+    @app.get("/api/unified/quote", dependencies=[Depends(auth)])
+    def unified_quote(symbol: str = Query(..., max_length=20)):
+        from titan.unified.data import ProviderError
+        from titan.unified.symbols import SymbolError
+        try:
+            r = rt.data_router.get_quote(symbol)
+        except SymbolError as e:
+            raise HTTPException(400, str(e))
+        except ProviderError as e:
+            raise HTTPException(503, str(e)[:300])
+        return {"quote": r.value.to_dict(), "provider": r.provider, "delayed": r.delayed, "skipped": r.skipped}
 
     @app.get("/api/reports/markets", dependencies=[Depends(auth)])
     def markets_report():

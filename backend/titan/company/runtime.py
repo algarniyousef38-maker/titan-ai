@@ -31,7 +31,7 @@ from titan.domain.models import (AccountSnapshot, Environment, Instrument, Inten
                                  Position, Side)
 from titan.execution.gateway import ExecutionGateway
 from titan.llm.router import ModelRouter
-from titan.market.feeds import BinancePublic, EdgarFacts, FeedError, StooqDaily
+from titan.market.feeds import BinancePublic, EdgarFacts, FeedError, StooqDaily, YahooDaily
 from titan.risk.engine import RiskEngine
 from titan.risk.state import AccountState, RiskState
 from titan.scheduling.sessions import SessionCalendar
@@ -94,6 +94,8 @@ class CompanyRuntime:
         self.rng = random.Random(seed)
         self.quotes, self.bars, self.bars_ok, self.forecasts, self.us_bars = {}, {}, {}, {}, {}
         self.eq_bars: dict = {}            # daily bars of equities/indices from the free feed (not crypto bars)
+        from titan.unified.data import MarketDataRouter
+        self.data_router = MarketDataRouter.default(secret_store)   # SA:/US: routing; fetches only when asked
         self.cycle_no = 0
         self.last_cycle: dict = {}
         self.running = False
@@ -704,6 +706,8 @@ class CompanyRuntime:
                 W.submit("quant.backtest", symbol=s, params=p)
         if self.cycle_no % 1440 == 4:    # research lab: once a day on fresh daily bars (research only)
             W.submit("research.run", use_cache=False, seed=self.rng.randrange(1 << 30))
+        if self.cycle_no % 1440 == 6:    # multi-market lab (Saudi, US, crypto): once a day, research only
+            W.submit("research.markets", use_cache=False)
         if self.cycle_no % 360 == 2:     # ~every 6 h at 60 s cycles (research only; no auto-promotion)
             seed = self.rng.randrange(1 << 30)
             W.submit("strategy.mutate", use_cache=False, params=p, seed=seed)
