@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>TITAN · eToro</title>
+<style>
+:root{--bg:#0b0f17;--panel:#121826;--panel2:#18203a;--line:#243049;--text:#e6ebf5;--mute:#8a96b0;--acc:#4f8cff;
+--ok:#2fbf71;--warn:#e7b43a;--bad:#ef4d5a;--gold:#d8b45a;--vio:#9b7bea}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);
+font:14px/1.5 "Segoe UI",Tahoma,"Noto Sans Arabic",system-ui,sans-serif}
+a{color:var(--acc)}button{font:inherit;cursor:pointer}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;background:#0d1320;border-bottom:1px solid var(--line)}
+.brand{font-weight:700}.brand b{color:var(--gold)}.sp{flex:1}
+.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 12px}
+.btn:hover,.btn:focus-visible{border-color:var(--acc);outline:none}
+main{padding:16px;max-width:1300px;margin:0 auto}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h3{margin:0 0 6px;font-size:13px;color:var(--mute);font-weight:600}.big{font-size:24px;font-weight:700}
+.sub{color:var(--mute);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+th{color:var(--mute);font-weight:600}
+.st{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;border:1px solid var(--line)}
+.st.queued{color:#9fd3ff}.st.in-progress{color:var(--warn);border-color:#6d5a1f}.st.done{color:var(--ok);border-color:#1f6e47}
+.st.blocked{color:#ff9a6b;border-color:#7a3b22}.st.failed{color:var(--bad);border-color:#7a2028}.st.refused{color:var(--vio)}
+.mono{font-family:Consolas,ui-monospace,monospace;direction:ltr;unicode-bidi:embed}
+.note{background:#1c2540;border:1px solid #2c3a66;border-radius:10px;padding:10px;color:#bcd;font-size:13px;margin:12px 0}
+.err{background:#2a1418;border-color:#6b2730;color:#f6c}
+.pos{color:var(--ok)}.neg{color:#ff7a85}.warn{color:var(--warn)}
+section{margin-top:14px}h2{font-size:16px;margin:0 0 8px}.wrap{overflow-x:auto}td.n,th.n{text-align:end;direction:ltr;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{border:1px solid var(--line);border-radius:99px;padding:1px 9px;font-size:12px;white-space:nowrap}ul{margin:0;padding-inline-start:18px}
+input,select{font:inherit;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.btn:disabled{opacity:.55;cursor:default}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+.hide{display:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><b>TITAN</b> CAPITAL AI · eToro</div>
+  <span class="pill warn" data-i="paper"></span>
+  <div class="sp"></div>
+  <a class="btn" href="/" data-i="back"></a>
+  <button class="btn" id="lang"></button>
+</header>
+<main>
+  <div id="needLogin" class="note hide" data-i="login"></div>
+  <div id="err" class="note err hide" role="alert"></div>
+  <div id="app" class="hide">
+    <div class="row">
+      <button class="btn" data-job="refresh" data-i="j_refresh"></button>
+      <button class="btn" data-job="research" data-i="j_research"></button>
+      <button class="btn" data-job="review" data-i="j_review"></button>
+      <span class="sub" id="busy" role="status" aria-live="polite"></span>
+    </div>
+    <div class="grid" id="kpi"></div>
+    <section class="card" id="blockBox"><h2 data-i="blockers"></h2><ul id="blockers"></ul></section>
+    <section class="card"><h2 data-i="report"></h2><ul id="report"></ul><p class="sub" id="reportTs"></p></section>
+    <section class="card"><h2 data-i="team"></h2><div class="wrap"><table><thead><tr><th data-i="t_seat"></th><th data-i="t_role"></th><th data-i="t_state"></th><th data-i="t_last"></th></tr></thead><tbody id="team"></tbody></table></div><p class="sub" id="budget"></p></section>
+    <section class="card"><h2 data-i="strategies"></h2><p class="sub" id="srcNote"></p><div class="wrap"><table><thead><tr><th data-i="s_name"></th><th class="n" data-i="s_trades"></th><th class="n" data-i="s_pfin"></th><th class="n" data-i="s_pf"></th><th class="n" data-i="s_pf2"></th><th class="n" data-i="s_ret"></th><th class="n" data-i="s_dd"></th><th class="n" data-i="s_bh"></th><th data-i="s_state"></th></tr></thead><tbody id="board"></tbody></table></div><p class="sub" data-i="s_note"></p></section>
+    <section class="card"><h2 data-i="analysis"></h2><div class="wrap"><table><thead><tr><th data-i="a_asset"></th><th data-i="a_cls"></th><th data-i="a_trend"></th><th class="n" data-i="a_close"></th><th class="n" data-i="a_mom"></th><th class="n">RSI</th><th class="n" data-i="a_sup"></th><th class="n" data-i="a_res"></th><th class="n" data-i="a_liq"></th><th data-i="a_date"></th></tr></thead><tbody id="assets"></tbody></table></div></section>
+    <section class="card"><h2 data-i="desk"></h2><div id="desk"></div></section>
+    <section class="card"><h2 data-i="markets"></h2><div id="types"></div>
+      <form class="row" id="find" style="margin-top:8px"><input id="q" maxlength="60" data-ph="search"><select id="cls"></select><button class="btn" data-i="find"></button></form>
+      <div class="wrap"><table><tbody id="inst"></tbody></table></div></section>
+  </div>
+</main>
+<script>
+const T={ar:{paper:"تداول ورقي فقط · الحقيقي معطل برمجيًا",back:"← لوحة القيادة",login:"سجّل الدخول من لوحة القيادة أولًا (رمز المالك)، ثم ارجع إلى هذه الصفحة.",
+j_refresh:"فحص الربط واكتشاف الأسواق",j_research:"تشغيل الاختبار التاريخي",j_review:"استشارة الفريق",running:"قيد التنفيذ:",refresh:"فحص الربط",research:"الاختبار التاريخي",review:"استشارة الفريق",trade:"التداول الورقي",
+blockers:"ما يحتاج تدخلك",report:"التقرير الدوري",team:"فريق الذكاء الاصطناعي",t_seat:"العضو",t_role:"الدور",t_state:"الحالة",t_last:"آخر مراجعة",
+ready:"جاهز",not_configured:"غير مهيأ",needs_owner_approval:"بانتظار موافقتك",never:"لم يُستشر بعد",answered:"أجاب",error:"خطأ",budget_reached:"بلغ حد الاستهلاك اليومي",
+budget:"الاستهلاك اليوم",tokens:"رمز",strategies:"مقارنة الاستراتيجيات",s_name:"الاستراتيجية",s_trades:"صفقات",s_pfin:"معامل الربح داخل العينة",s_pf:"خارج العينة",s_pf2:"بتكلفة مضاعفة",s_ret:"العائد الوسيط",s_dd:"التراجع الوسيط",s_bh:"أفضل من الاحتفاظ",s_state:"الحالة",
+s_note:"النتائج اختبار تاريخي بعد التكاليف، وليست أرباحًا فعلية ولا ضمانًا للمستقبل. اختيار الأصول المعروفة اليوم يحسّن الأرقام عن الواقع.",
+adopted:"معتمدة ورقيًا",market_off:"اجتازت في سوق غير مفعّل",crypto_spot:"العملات الرقمية وحدها",us_equity:"الصناديق الأمريكية وحدها",m_crypto_spot:"العملات الرقمية",m_us_equity:"الأسهم والصناديق الأمريكية",pf:"معامل الربح",us_open:"السوق الأمريكي مفتوح الآن",us_closed:"السوق الأمريكي مغلق الآن",on_markets:"الأسواق المفعّلة ورقيًا",at_open:"تُباع عند الافتتاح",failed_backtest:"لم تجتز الاختبار",awaiting_chatgpt:"اجتازت · بانتظار مراجعة ChatGPT",rejected_by_chatgpt:"لم يعتمدها ChatGPT",
+analysis:"تحليل الأسواق (إغلاق يومي)",a_asset:"الأصل",a_cls:"الفئة",a_trend:"الاتجاه",a_close:"الإغلاق",a_mom:"زخم 6 أشهر",a_sup:"دعم 20 يومًا",a_res:"مقاومة 55 يومًا",a_liq:"متوسط قيمة التداول (بعملة الأصل)",a_date:"التاريخ",
+up:"صاعد",down:"هابط",mixed:"متذبذب",desk:"التداول الورقي وإدارة المخاطر",markets:"الأسواق المتاحة في eToro",search:"رمز أو اسم",find:"بحث",all:"كل الفئات",none:"غير متاح",
+link:"الربط",connected:"متصل",auth_failed:"المفتاح مرفوض",unreachable:"تعذر الوصول",unchecked:"لم يُفحص",listed:"أدوات مكتشفة",passed:"اجتازت الاختبار",kill:"إيقاف الطوارئ",on:"مفعّل",off:"جاهز وغير مفعّل",equity:"الرصيد الورقي (ريال)",
+source:"مصدر البيانات",costs:"التكاليف بمستوى ما عرضته eToro أو أعلى",nodesk:"لا يوجد مبلغ مخصص، لذلك لا تُفتح أي صفقة ورقية.",limits:"الحدود: سقف إجمالي 5,000 ريال، بلا رافعة، خسارة يومية 2%، تراجع أقصى 10%، مخاطرة الصفقة 0.5%.",
+nomk:"لم تُكتشف بعد: يحتاج الأمر مفتاح eToro صالحًا.",tradable:"قابل للتداول",incomplete:"القائمة غير مكتملة",sym:"الرمز",qty:"الكمية",avg:"الدخول",stop:"وقف الخسارة",take:"جني الربح",pnl:"صافي محقق (ريال)",nopos:"لا توجد مراكز مفتوحة.",updated:"آخر تحديث",fail:"تعذر تحميل البيانات. أعد المحاولة."},
+en:{paper:"PAPER only · real trading disabled in code",back:"← Command center",login:"Log in on the command center first (owner token), then come back.",
+j_refresh:"Check link and discover markets",j_research:"Run backtests",j_review:"Consult the team",running:"Running:",refresh:"link check",research:"backtests",review:"team review",trade:"paper trading",
+blockers:"Needs you",report:"Periodic report (Arabic)",team:"AI team",t_seat:"Member",t_role:"Role",t_state:"State",t_last:"Last review",
+ready:"Ready",not_configured:"Not configured",needs_owner_approval:"Awaiting your approval",never:"Not consulted yet",answered:"Answered",error:"Error",budget_reached:"Daily budget reached",
+budget:"Used today",tokens:"tokens",strategies:"Strategy comparison",s_name:"Strategy",s_trades:"Trades",s_pfin:"In-sample PF",s_pf:"Out-of-sample PF",s_pf2:"PF at 2x cost",s_ret:"Median return",s_dd:"Median drawdown",s_bh:"Beats buy & hold",s_state:"State",
+s_note:"Backtest results after costs, not real profit and no guarantee. Choosing assets known today flatters the numbers.",
+adopted:"Adopted (paper)",market_off:"Passed in a market that is off",crypto_spot:"Crypto alone",us_equity:"US funds alone",m_crypto_spot:"Crypto",m_us_equity:"US stocks and funds",pf:"profit factor",us_open:"US market is open now",us_closed:"US market is closed now",on_markets:"Paper markets switched on",at_open:"To be sold at the open",failed_backtest:"Failed backtest",awaiting_chatgpt:"Passed · awaiting ChatGPT review",rejected_by_chatgpt:"Not approved by ChatGPT",
+analysis:"Market analysis (daily close)",a_asset:"Asset",a_cls:"Class",a_trend:"Trend",a_close:"Close",a_mom:"6m momentum",a_sup:"20d support",a_res:"55d resistance",a_liq:"Avg traded value (quote ccy)",a_date:"Date",
+up:"Up",down:"Down",mixed:"Mixed",desk:"Paper trading and risk",markets:"Markets available on eToro",search:"Symbol or name",find:"Search",all:"All classes",none:"n/a",
+link:"Link",connected:"Connected",auth_failed:"Key refused",unreachable:"Unreachable",unchecked:"Not checked",listed:"Instruments found",passed:"Passed backtest",kill:"Kill switch",on:"Engaged",off:"Armed, not engaged",equity:"Paper equity (SAR)",
+source:"Data source",costs:"costs are at or above eToro quotes",nodesk:"No amount assigned, so no paper trade is opened.",limits:"Limits: 5,000 SAR total cap, no leverage, 2% daily loss, 10% max drawdown, 0.5% risk per trade.",
+nomk:"Not discovered yet: a valid eToro key is needed.",tradable:"tradable",incomplete:"listing incomplete",sym:"Symbol",qty:"Qty",avg:"Entry",stop:"Stop",take:"Target",pnl:"Realized net (SAR)",nopos:"No open positions.",updated:"Updated",fail:"Could not load the data. Try again."}};
+let L=localStorage.getItem("titan.lang")==="en"?"en":"ar",D=null,I=null;
+const $=s=>document.querySelector(s),t=k=>T[L][k]??k;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num=(v,d=2)=>v==null?t("none"):Number(v).toLocaleString("en-US",{maximumFractionDigits:d,minimumFractionDigits:d});
+const px=v=>v==null?t("none"):Number(v).toLocaleString("en-US",{maximumSignificantDigits:6});
+const pct=v=>v==null?t("none"):`<span class="${v>0?"pos":v<0?"neg":""}">${(v*100).toFixed(1)}%</span>`;
+const ft=s=>s?new Date(s).toLocaleString(L==="ar"?"ar-SA-u-nu-latn-ca-gregory":"en-GB",{hour12:false}):t("none");
+const li=a=>a.map(x=>`<li>${esc(x)}</li>`).join("");
+const card=(h,b,c="")=>`<div class="card"><h3>${esc(h)}</h3><div class="big ${c}">${esc(b)}</div></div>`;
+function applyLang(){document.documentElement.lang=L;document.documentElement.dir=L==="ar"?"rtl":"ltr";$("#lang").textContent=L==="ar"?"English":"العربية";
+ document.querySelectorAll("[data-i]").forEach(e=>e.textContent=t(e.dataset.i));$("#q").placeholder=t("search");$("#q").setAttribute("aria-label",t("search"));$("#cls").setAttribute("aria-label",t("a_cls"));render()}
+$("#lang").onclick=()=>{L=L==="ar"?"en":"ar";localStorage.setItem("titan.lang",L);applyLang()};
+async function api(u,o={}){const r=await fetch(u,{credentials:"same-origin",...o});if(r.status===401){$("#needLogin").classList.remove("hide");$("#app").classList.add("hide");throw 0}if(!r.ok)throw Error(r.status);return r.json()}
+async function load(){try{D=await api("/api/etoro");$("#err").classList.add("hide");$("#needLogin").classList.add("hide");$("#app").classList.remove("hide");render()}catch(e){if(e){$("#err").textContent=t("fail");$("#err").classList.remove("hide")}}
+ setTimeout(load,D&&D.busy.length?3000:60000)}
+document.querySelectorAll("[data-job]").forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api("/api/etoro/"+b.dataset.job,{method:"POST",headers:{"X-Titan-CSRF":"1"}});D.busy=[...new Set([...D.busy,b.dataset.job])];render();setTimeout(async()=>{D=await api("/api/etoro");render();poll()},1500)}catch(e){b.disabled=false}});
+async function poll(){while(D.busy.length){await new Promise(r=>setTimeout(r,2500));try{D=await api("/api/etoro")}catch(e){return}render()}}
+$("#find").onsubmit=async e=>{e.preventDefault();try{I=await api(`/api/etoro/instruments?q=${encodeURIComponent($("#q").value)}&cls=${$("#cls").value}`)}catch(_){I=[]}render()};
+function render(){if(!D)return;const R=D.research,M=D.markets,st=(D.status||{}).state||"unchecked",C=L==="ar"?D.classes:{};
+ const cl=k=>C[k]||k;
+ $("#busy").textContent=D.busy.length?`${t("running")} ${D.busy.map(t).join(" · ")}`:"";
+ document.querySelectorAll("[data-job]").forEach(b=>b.disabled=D.busy.includes(b.dataset.job));
+ $("#kpi").innerHTML=card(t("link"),t(st),st==="connected"?"pos":st==="unchecked"||st==="not_configured"?"warn":"neg")+card(t("listed"),M?num(M.total,0):t("none"))
+  +card(t("passed"),R?`${R.scoreboard.filter(x=>x.approved_for_paper).length} / ${R.scoreboard.length}`:t("none"))+card(t("equity"),D.desk.enabled?num(D.desk.equity_sar):t("none"))
+  +card(t("kill"),t(D.desk.kill_switch?"on":"off"),D.desk.kill_switch?"neg":"pos");
+ $("#blockBox").classList.toggle("hide",!D.blockers.length);$("#blockers").innerHTML=li(D.blockers);
+ $("#report").innerHTML=D.report?li(D.report.lines):`<li>${t("none")}</li>`;$("#reportTs").textContent=D.report?`${t("updated")}: ${ft(D.report.ts)}`:"";
+ $("#team").innerHTML=D.team.seats.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.role_ar)}</td><td><span class="pill">${esc(t(s.state))}</span></td><td>${s.last&&["answered","error","budget_reached"].includes(s.last.status)?`${esc(t(s.last.status))} · ${ft(s.last.ts)}<div class="sub">${esc(s.last.summary_ar||s.last.error||"")}</div>`:t("never")}</td></tr>`).join("");
+ $("#budget").textContent=`${t("budget")}: ${num(D.team.used_today,0)} / ${num(D.team.daily_budget,0)} ${t("tokens")}`;
+ $("#srcNote").textContent=R?`${t("source")}: ${R.sources.join(", ")} · ${t("costs")} · ${t("updated")}: ${ft(R.ts)}`:t("none");
+ $("#board").innerHTML=R?R.scoreboard.map(x=>`<tr><td>${esc(L==="ar"?x.ar:x.key)}</td><td class="n">${x.oos.trades}</td><td class="n">${num(x.in_sample.profit_factor)}</td><td class="n">${num(x.oos.profit_factor)}</td><td class="n">${num(x.oos_2x_cost.profit_factor)}</td><td class="n">${pct(x.oos.median_return)}</td><td class="n">${num(x.oos.median_drawdown*100,1)}%</td><td class="n">${x.beats_buy_hold}/${x.oos.assets}</td><td>${esc(t(D.adoption[x.key]||"none"))}${x.fails.length&&L==="ar"?`<div class="sub">${esc(x.fails.join("، "))}</div>`:""}${Object.entries(x.markets||{}).map(([m,v])=>`<div class="sub">${esc(t(m))}: ${v.oos?`${t("pf")} ${num(v.oos.profit_factor)} ${v.approved?"✓":"✗"}`:t("none")}${v.fails.length&&L==="ar"?` · ${esc(v.fails.join("، "))}`:""}</div>`).join("")}</td></tr>`).join(""):"";
+ $("#assets").innerHTML=R?R.assets.map(a=>{const n=a.analysis,h=`<td>${esc(L==="ar"?a.ar:a.symbol)}<div class="sub"><span class="mono">${esc(a.symbol)}</span></div></td><td>${esc(cl(a.cls))}</td>`;return a.error?`<tr>${h}<td colspan="8" class="sub">${t("none")}: ${esc(a.error)}</td></tr>`
+  :`<tr>${h}<td class="${n.trend==="up"?"pos":n.trend==="down"?"neg":""}">${t(n.trend)}</td><td class="n">${px(n.close)}</td><td class="n">${pct(n.mom_6m)}</td><td class="n">${n.rsi14}</td><td class="n">${px(n.support_20d)}</td><td class="n">${px(n.resistance_55d)}</td><td class="n">${n.avg_value_20d==null?t("none"):Number(n.avg_value_20d).toLocaleString("en-US",{notation:"compact"})}</td><td class="mono">${esc(n.date)}</td></tr>`}).join(""):"";
+ const K=D.desk;$("#desk").innerHTML=`<p>${t("limits")}</p><p>${t("on_markets")}: ${K.markets.map(m=>esc(t("m_"+m))).join(L==="ar"?"، ":", ")} · ${t(K.us_session.open?"us_open":"us_closed")}</p>${K.close_at_open.length?`<p class="warn">${t("at_open")}: ${esc(K.close_at_open.join(", "))}</p>`:""}`+(!K.enabled?`<p class="warn">${t("nodesk")}</p>`:`<p>${t("pnl")}: ${num(K.realized_sar)}</p>`+(K.positions.length?`<div class="wrap"><table><tr><th>${t("sym")}</th><th class="n">${t("qty")}</th><th class="n">${t("avg")}</th><th class="n">${t("stop")}</th><th class="n">${t("take")}</th></tr>${K.positions.map(p=>`<tr><td>${esc(p.symbol)}</td><td class="n">${p.qty}</td><td class="n">${px(p.avg)}</td><td class="n">${px(p.stop)}</td><td class="n">${px(p.take)}</td></tr>`).join("")}</table></div>`:`<p class="sub">${t("nopos")}</p>`));
+ $("#find").classList.toggle("hide",!M);
+ $("#types").innerHTML=M?`<div class="grid">${Object.entries(M.types).map(([k,v])=>`<div class="card"><h3>${esc(k)}</h3><div class="big">${num(v.listed,0)}</div><div class="sub">${num(v.tradable,0)} ${t("tradable")}</div></div>`).join("")}</div>${M.complete?"":`<p class="warn">${t("incomplete")}</p>`}`:`<p class="sub">${t("nomk")}</p>`;
+ const keep=$("#cls").value;$("#cls").innerHTML=`<option value="">${t("all")}</option>`+Object.keys(D.classes).map(k=>`<option value="${k}">${esc(cl(k))}</option>`).join("");$("#cls").value=keep;
+ $("#inst").innerHTML=(I||[]).map(x=>`<tr><td class="mono">${esc(x.symbol)}</td><td>${esc(x.name)}</td><td>${esc(cl(x.cls))}</td><td>${esc(x.exchange)}</td></tr>`).join("")}
+applyLang();load();
+</script>
+</body>
+</html>

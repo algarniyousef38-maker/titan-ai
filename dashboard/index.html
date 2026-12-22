@@ -105,6 +105,7 @@ svg text{fill:var(--mute);font-size:10px}
   <span class="pill paper" id="mode">PAPER</span>
   <span class="pill" id="runp">…</span>
   <span class="sp"></span>
+  <a class="btn" href="/etoro" style="text-decoration:none">eToro</a>
   <span class="seg" role="group" aria-label="Language / اللغة"><button id="langAr" data-lang="ar" lang="ar">العربية</button><button id="langEn" data-lang="en" lang="en">English</button></span>
   <button class="btn" id="themeBtn" aria-label="theme">◐</button>
   <button class="btn" id="logoutBtn" data-i="logout">خروج</button>
@@ -241,6 +242,8 @@ $("#killBtn").onclick=async()=>{
  if(!confirm(t("confirm_kill")))return; const fl=confirm(t("flatten"));
  await api("/api/kill",{method:"POST",body:JSON.stringify({reason:"owner pressed emergency stop",flatten:fl})}); load()};
 
+// The browser cancels in-flight refreshes when the page is left or reloaded: that is not an error.
+let LEAVING=false;addEventListener("beforeunload",()=>{LEAVING=true});addEventListener("pageshow",()=>{LEAVING=false});
 async function load(){
  if(!AUTHED)return;
  try{
@@ -253,7 +256,7 @@ async function load(){
   else if(need&&!(TAB==="hq"&&HQM==="3d")) D[need[1]]=await api(need[0]);
   if(TAB==="perms"||(TAB==="cmds"&&!D.dept)) D.dept=await api("/api/departments");
   render();
- }catch(e){if(e.message!=="401")console.error(e)}
+ }catch(e){if(e.message!=="401"&&!LEAVING)console.error(e)}
 }
 
 function header(){const o=D.ov;if(!o)return;
