@@ -143,12 +143,28 @@ def evaluate_asset(bars, costs: tuple[float, float]) -> dict:
             "end": ts[-1].date().isoformat(), "strategies": out, "buy_hold": hold}
 
 
-def scoreboard(assets: dict[str, dict], traded: set[str] | None = None) -> list[dict]:
+def _fails(ins: dict, oos: dict, stress: dict) -> list[str]:
+    fails = []
+    if oos["trades"] < MIN_TRADES:
+        fails.append(f"صفقات خارج العينة {oos['trades']} أقل من {MIN_TRADES}")
+    for name, p, need in (("داخل العينة", ins, MIN_PF), ("خارج العينة", oos, MIN_PF), ("بتكلفة مضاعفة", stress, 1.0)):
+        if p["profit_factor"] is None or p["profit_factor"] < need:
+            fails.append(f"معامل الربح {name} أقل من {need}")
+    if oos["profitable_assets"] * 2 <= oos["assets"]:
+        fails.append("رابحة في نصف الأصول أو أقل")
+    if oos["median_drawdown"] > MAX_DD:
+        fails.append("التراجع الوسيط أكبر من الحد")
+    return fails
+
+
+def scoreboard(assets: dict[str, dict], gates: dict[str, set[str]] | None = None) -> list[dict]:
     """Pool every asset per strategy; approve for PAPER only when all criteria hold.
 
-    `traded`: the symbols the paper desk can actually trade. They must also pass on their own, so a
-    strategy that only works in markets we cannot trade is never adopted."""
+    `gates`: tradable market -> the symbols that judge it. A strategy may trade a market only if it also
+    passes every criterion on that market alone, so one market's profits never vouch for another."""
     rows = []
+    if not assets:
+        return rows
     for key, (ar, _) in STRATEGIES.items():
         def pool(seg, only=None):
             ms = [a["strategies"][key][seg] for s, a in assets.items() if only is None or s in only]
@@ -157,29 +173,21 @@ def scoreboard(assets: dict[str, dict], traded: set[str] | None = None) -> list[
                     "median_return": median(m["return"] for m in ms), "median_sharpe": median(m["sharpe"] for m in ms),
                     "median_drawdown": median(m["max_drawdown"] for m in ms),
                     "profitable_assets": sum(m["return"] > 0 for m in ms), "assets": len(ms)}
-        if not assets:
-            continue
         ins, oos, stress = pool("in_sample"), pool("oos"), pool("oos_2x_cost")
         beat = sum(a["strategies"][key]["oos"]["sharpe"] > a["buy_hold"]["sharpe"] for a in assets.values())
-        fails = []
-        if oos["trades"] < MIN_TRADES:
-            fails.append(f"صفقات خارج العينة {oos['trades']} أقل من {MIN_TRADES}")
-        for name, p, need in (("داخل العينة", ins, MIN_PF), ("خارج العينة", oos, MIN_PF), ("بتكلفة مضاعفة", stress, 1.0)):
-            if p["profit_factor"] is None or p["profit_factor"] < need:
-                fails.append(f"معامل الربح {name} أقل من {need}")
-        if oos["profitable_assets"] * 2 <= oos["assets"]:
-            fails.append("رابحة في نصف الأصول أو أقل")
-        if oos["median_drawdown"] > MAX_DD:
-            fails.append("التراجع الوسيط أكبر من الحد")
-        own = None
-        if traded is not None:
-            own = {}
-            if traded & set(assets):
-                own = {"oos": _public(pool("oos", traded)), "oos_2x_cost": _public(pool("oos_2x_cost", traded))}
-            if not own or (own["oos"]["profit_factor"] or 0) < MIN_PF or (own["oos_2x_cost"]["profit_factor"] or 0) < 1.0:
-                fails.append("لا تنجح في السوق المتاح للتداول الورقي وحده (العملات الرقمية)")
-        rows.append({"traded_market": own, "key": key, "ar": ar, "in_sample": _public(ins), "oos": _public(oos), "oos_2x_cost": _public(stress),
-                     "beats_buy_hold": beat, "approved_for_paper": not fails, "fails": fails})
+        fails, markets = _fails(ins, oos, stress), {}
+        for m, symbols in (gates or {}).items():
+            # A market is judged on its whole basket: with missing data there is no verdict.
+            if not symbols or not symbols <= set(assets):
+                markets[m] = {"approved": False, "fails": ["بيانات السوق غير مكتملة"], "oos": None}
+                continue
+            p = [pool(seg, symbols) for seg in ("in_sample", "oos", "oos_2x_cost")]
+            f = _fails(*p)
+            markets[m] = {"approved": not f and not fails, "fails": f, "in_sample": _public(p[0]), "oos": _public(p[1]),
+                          "oos_2x_cost": _public(p[2])}
+        ok = not fails and (gates is None or any(x["approved"] for x in markets.values()))
+        rows.append({"key": key, "ar": ar, "in_sample": _public(ins), "oos": _public(oos), "oos_2x_cost": _public(stress),
+                     "beats_buy_hold": beat, "markets": markets, "approved_for_paper": ok, "fails": fails})
     return sorted(rows, key=lambda r: (r["approved_for_paper"], r["oos"]["profit_factor"] or 0), reverse=True)
 
 

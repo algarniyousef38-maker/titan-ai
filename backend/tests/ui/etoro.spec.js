@@ -20,6 +20,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   ok((await page.textContent('#kpi')).includes('غير متاح'), 'missing data shown as unavailable');
   ok((await page.locator('#team tr').count()) === 3, 'three team members listed');
   ok((await page.textContent('#team')).includes('لم يُستشر بعد'), 'no invented consultation');
+  ok((await page.textContent('#desk')).includes('الأسواق المفعّلة ورقيًا: العملات الرقمية'), 'US market is off by default');
   await page.click('#lang');
   ok(await page.evaluate(() => document.documentElement.dir) === 'ltr', 'English toggle');
   await page.setViewportSize({ width: 390, height: 800 });

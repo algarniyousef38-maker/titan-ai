@@ -1,17 +1,18 @@
-"""eToro paper desk: simulated spot-crypto orders on eToro quotes. PAPER ONLY.
+"""eToro paper desk: simulated crypto and US stock/ETF orders on eToro quotes. PAPER ONLY.
 
 Every order goes through the same ExecutionGateway -> RiskEngine -> broker path as the rest of TITAN.
 The account exists only when the owner assigns an amount (TITAN_ETORO_PAPER_SAR, inside the 5,000 SAR
 total cap that titan.config enforces). Nothing here can reach eToro's trading routes: the client has
 no write method.
 
-Why crypto only: the risk engine opens positions only in markets with a verified session calendar.
-Stocks, ETFs, FX, indices and commodities are analysed and backtested, not paper traded, until the
-owner approves verified sessions for them.
+Markets are switched on by the owner (TITAN_ETORO_PAPER_MARKETS, default "crypto"). US stocks and ETFs
+trade only in the regular NYSE session, holidays and early closes included. Everything else (FX, indices,
+commodities, other exchanges) is analysed and backtested, never paper traded.
 """
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import ROUND_DOWN, Decimal
@@ -22,18 +23,45 @@ from titan.config import USD_SAR_PEG, AccountRiskConfig
 from titan.domain.models import (AccountSnapshot, Environment, Instrument, Intent, Market, OrderRequest, OrderType,
                                  Position, Quote, Side)
 from titan.etoro.strategies import STOP_ATR, TAKE_ATR
+from titan.etoro.universe import BY_SYMBOL
+from titan.market import calendar as mcal
 from titan.risk.state import AccountState
 from titan.store.db import iso
 
 ACCOUNT = "etoro-paper"
-FEE_BPS = Decimal("100")            # modelled crypto fee per side; assumption, see docs/ETORO.md
+# Fee per side as quoted by eToro's demo cost endpoint on 2026-12-22 (99 and 15 bps), rounded up for crypto.
+FEE_BPS = {Market.CRYPTO_SPOT: Decimal("100"), Market.US_EQUITY: Decimal("15")}
+MARKETS = {"crypto": Market.CRYPTO_SPOT, "us": Market.US_EQUITY}
+MIN_ORDER_USD = Decimal("10")       # eToro's minimum position
+US_QUOTE_MAX_AGE = timedelta(seconds=60)
 SLIP_BPS = Decimal("5")
 QUOTE_CACHE_S = 3
 
 
-def risk_account(allocation_sar: Decimal) -> AccountRiskConfig:
+def markets_from_env() -> frozenset[Market]:
+    names = [x.strip().lower() for x in (os.environ.get("TITAN_ETORO_PAPER_MARKETS") or "crypto").split(",") if x.strip()]
+    if not names or any(n not in MARKETS for n in names):
+        raise ValueError("TITAN_ETORO_PAPER_MARKETS must be a comma-separated list of: " + ", ".join(MARKETS))
+    return frozenset(MARKETS[n] for n in names)
+
+
+def held_markets(store) -> frozenset[Market]:
+    """Markets with an open paper position: exits must stay possible after a market is switched off."""
+    book = store.one("SELECT positions FROM paper_book WHERE account_id=?", (ACCOUNT,))
+    return frozenset(PaperDesk.instrument(p["symbol"]).market for p in (json.loads(book) if book else []))
+
+
+def open_us_sessions(cal) -> None:
+    """Load the project's NYSE calendar into the risk engine's session gate. Unlisted years stay closed."""
+    m = Market.US_EQUITY
+    cal.holidays[m], cal.verified_years[m] = set(mcal.US_HOLIDAYS), set(mcal.US_YEARS_COMPLETE)
+    s = mcal.SPECS["us_equities"]
+    cal.overrides.update({(m, d): (s.open, s.early_close) for d in mcal.US_EARLY_CLOSE})
+
+
+def risk_account(allocation_sar: Decimal, markets: frozenset[Market] = frozenset({Market.CRYPTO_SPOT})) -> AccountRiskConfig:
     """Same or tighter limits than the existing paper-crypto account."""
-    return AccountRiskConfig(ACCOUNT, "etoro-paper", frozenset({Market.CRYPTO_SPOT}), allocation_sar,
+    return AccountRiskConfig(ACCOUNT, "etoro-paper", markets, allocation_sar,
                              max_position_pct=Decimal("0.20"), risk_per_trade_pct=Decimal("0.005"),
                              daily_loss_limit_pct=Decimal("0.02"), max_drawdown_pct=Decimal("0.10"),
                              max_spread_bps=Decimal("50"), max_slippage_bps=Decimal("30"), max_quote_age_s=10,
@@ -46,10 +74,11 @@ class EtoroPaperBroker(PaperBroker):
     def __init__(self, cash_usd: Decimal, quote_fn, clock, environment: Environment = Environment.PAPER):
         if environment != Environment.PAPER:
             raise AdapterUnavailable("eToro real trading is disabled in code")
-        super().__init__(ACCOUNT, "USD", cash_usd, quote_fn, clock, slippage_bps=SLIP_BPS, fee_bps=FEE_BPS)
+        super().__init__(ACCOUNT, "USD", cash_usd, quote_fn, clock, slippage_bps=SLIP_BPS,
+                         fee_fn=lambda o, px: px * o.quantity * FEE_BPS[o.instrument.market] / Decimal("10000"))
 
     def capabilities(self) -> Capabilities:
-        return Capabilities("etoro", frozenset({Market.CRYPTO_SPOT}), True, True, None,
+        return Capabilities("etoro", frozenset(MARKETS.values()), True, True, None,
                             "https://api-portal.etoro.com", "Paper simulation on eToro quotes; no order reaches eToro.")
 
     def status(self) -> AdapterStatus:
@@ -57,7 +86,9 @@ class EtoroPaperBroker(PaperBroker):
 
 
 class PaperDesk:
-    def __init__(self, rt, client, allocation_sar: Decimal):
+    def __init__(self, rt, client, allocation_sar: Decimal,
+                 markets: frozenset[Market] = frozenset({Market.CRYPTO_SPOT})):
+        self.markets = markets
         self.rt, self.client, self.allocation = rt, client, allocation_sar
         self.enabled = allocation_sar > 0
         self.ids: dict[str, int] = {}
@@ -76,7 +107,13 @@ class PaperDesk:
 
     @staticmethod
     def instrument(symbol: str) -> Instrument:
-        return Instrument(symbol, Market.CRYPTO_SPOT, "USD")
+        a = BY_SYMBOL.get(symbol)
+        if a is None or a.market is None:
+            raise ValueError(f"{symbol} is not paper tradable")
+        return Instrument(symbol, a.market, "USD")
+
+    def session_open(self, i: Instrument) -> bool:
+        return i.market != Market.US_EQUITY or mcal.status("us_equities", self._now())["open"]
 
     def attach(self) -> None:
         """Called once the runtime has built its risk state."""
@@ -159,6 +196,11 @@ class PaperDesk:
 
     def close(self, p: Position, reason: str) -> dict:
         sym = p.instrument.symbol
+        if not self.session_open(p.instrument):
+            # No honest fill price exists while the exchange is closed: sell at the next open instead.
+            self.rt.store.put("etoro:close_at_open", {**self.rt.store.get("etoro:close_at_open", {}), sym: reason})
+            return {"symbol": sym, "side": "sell", "status": "deferred_to_open", "price": None, "qty": Decimal("0"),
+                    "reasons": ["MARKET_CLOSED"], "strategy": reason}
         try:
             bid = self.quote(sym).bid
         except Exception:  # noqa: BLE001 - an exit is still attempted and its failure recorded
@@ -168,11 +210,14 @@ class PaperDesk:
                          created_at=self._now())
         r = self._submit(o, reason)
         if r["price"] and r["qty"] > 0:
-            k = FEE_BPS / Decimal("10000")
+            k = FEE_BPS[p.instrument.market] / Decimal("10000")
             pnl = float((r["price"] * (1 - k) - p.avg_price * (1 + k)) * r["qty"] * USD_SAR_PEG)
             stops = self.rt.store.get("etoro:stops", {})
             s = stops.pop(sym, {})
             self.rt.store.put("etoro:stops", stops)
+            pending = self.rt.store.get("etoro:close_at_open", {})
+            if pending.pop(sym, None):
+                self.rt.store.put("etoro:close_at_open", pending)
             trades = self.rt.store.get("etoro:trades", [])
             trades.append({"ts": iso(), "symbol": sym, "strategy": s.get("strategy"), "pnl_sar": round(pnl, 2),
                            "reason": reason})
@@ -181,6 +226,12 @@ class PaperDesk:
         return r
 
     def flatten(self, reason: str) -> list[dict]:
+        if not self.enabled or not self.broker.positions:
+            return []
+        # Straight after a restart no step has run yet, and the engine refuses exits for an account it has not
+        # seen. The book is local, so load it now: an emergency exit must not wait for the next tick.
+        self.rt.state.accounts[ACCOUNT].last_heartbeat = self._now()
+        self._mark()
         return [self.close(p, reason) for p in list(self.broker.positions.values())]
 
     def _open(self, sym: str, strategy: str, a: dict) -> dict | None:
@@ -199,7 +250,7 @@ class PaperDesk:
         qty = min(acct.risk_per_trade_pct * base * Decimal("0.95") / ((limit - stop) * USD_SAR_PEG),
                   acct.max_position_pct * base * Decimal("0.95") / (limit * USD_SAR_PEG))
         qty = qty.quantize(Decimal("0.000001"), rounding=ROUND_DOWN)
-        if qty <= 0:
+        if qty <= 0 or qty * px < MIN_ORDER_USD:
             return None
         r = self._submit(OrderRequest(cid, ACCOUNT, Environment.PAPER, self.instrument(sym), Side.BUY, Intent.OPEN, qty,
                                       OrderType.LIMIT, limit_price=limit, protective_stop=stop, strategy_id=strategy,
@@ -214,7 +265,8 @@ class PaperDesk:
 
     # ------------------------------------------------------------ one pass
     def step(self, analyses: dict[str, dict], tradable: list[str]) -> dict:
-        """analyses: latest closed-bar analysis per crypto symbol. tradable: adopted strategies."""
+        """analyses: latest closed-bar analysis per symbol; `entries`, when present, lists the strategies that
+        passed in that symbol's market. tradable: adopted strategies."""
         if not self.enabled:
             return {"skipped": "no allocation"}
         with self.rt._exec:
@@ -223,11 +275,15 @@ class PaperDesk:
             if self._quotes:
                 self.rt.state.accounts[ACCOUNT].last_heartbeat = self._now()
             self._mark()
-            stops = self.rt.store.get("etoro:stops", {})
+            stops, pending = self.rt.store.get("etoro:stops", {}), self.rt.store.get("etoro:close_at_open", {})
             for i, p in list(self.broker.positions.items()):
                 q, s, a = self._quotes.get(i.symbol), stops.get(i.symbol, {}), analyses.get(i.symbol)
-                why = None
-                if q and s.get("stop") and float(q.bid) <= s["stop"]:
+                if i.market == Market.US_EQUITY and not (self.session_open(i) and q and self._now() - q.ts < US_QUOTE_MAX_AGE):
+                    continue                              # closed or halted: old prices must not trigger exits
+                why = pending.get(i.symbol)
+                if why:
+                    pass
+                elif q and s.get("stop") and float(q.bid) <= s["stop"]:
                     why = "stop-loss"
                 elif q and s.get("take") and float(q.bid) >= s["take"]:
                     why = "take-profit"
@@ -240,8 +296,11 @@ class PaperDesk:
                 if self.rt.kill_guard():
                     out["blocked"] = "kill switch"
                     break
-                hit = next((k for k in tradable if a["signals"].get(k)), None)
-                if hit and sym in self.ids and sym not in closed and self.instrument(sym) not in self.broker.positions:
+                i = self.instrument(sym)
+                hit = next((k for k in tradable if a["signals"].get(k) and k in a.get("entries", tradable)), None)
+                if i.market not in self.markets or not self.session_open(i):
+                    continue
+                if hit and sym in self.ids and sym not in closed and i not in self.broker.positions:
                     r = self._open(sym, hit, a)
                     if r:
                         out["actions"].append(r)
@@ -252,6 +311,8 @@ class PaperDesk:
         trades = self.rt.store.get("etoro:trades", [])
         stops = self.rt.store.get("etoro:stops", {})
         return {"mode": "PAPER", "real_trading": "disabled in code", "enabled": self.enabled,
+                "markets": sorted(m.value for m in self.markets), "us_session": mcal.status("us_equities", self._now()),
+                "close_at_open": sorted(self.rt.store.get("etoro:close_at_open", {})),
                 "allocation_sar": float(self.allocation), "equity_sar": float(self.equity_sar()) if self.enabled else None,
                 "positions": [{"symbol": p.instrument.symbol, "qty": float(p.quantity), "avg": float(p.avg_price),
                                "mark": float(p.mark_price), **stops.get(p.instrument.symbol, {})}

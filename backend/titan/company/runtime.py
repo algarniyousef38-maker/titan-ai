@@ -65,7 +65,7 @@ class CompanyRuntime:
     def __init__(self, data_dir: str | Path = "data", bind_host: str = "127.0.0.1", interval: str = "15m",
                  binance: BinancePublic | None = None, stooq: StooqDaily | None = None, max_workers: int = 8,
                  secret_store=None, seed: int | None = None, cloud: bool = False, free_data=None,
-                 etoro_client=None, etoro_allocation: Decimal | None = None):
+                 etoro_client=None, etoro_allocation: Decimal | None = None, etoro_markets=None):
         self.data_dir = Path(data_dir)
         self.store = db.open_store(data_dir)        # PostgreSQL when DATABASE_URL is set, else SQLite
         self.bind_host = bind_host
@@ -117,15 +117,19 @@ class CompanyRuntime:
                                  max_quote_age_s=10, max_open_positions=3)
         # eToro paper account: exists only if the owner assigned an amount (default 0). The config
         # validator still refuses any split above the 5,000 SAR total.
-        from titan.etoro.desk import risk_account
+        from titan.etoro.desk import held_markets, markets_from_env, open_us_sessions, risk_account
         from titan.etoro.service import EtoroService, allocation_from_env
         if etoro_allocation is None:
             etoro_allocation = allocation_from_env()
-        accounts = (acct,) + ((risk_account(etoro_allocation),) if etoro_allocation > 0 else ())
+        if etoro_markets is None:
+            etoro_markets = markets_from_env()
+        accounts = (acct,) + ((risk_account(etoro_allocation, etoro_markets | held_markets(self.store)),) if etoro_allocation > 0 else ())
         self.config = SystemRiskConfig(accounts=accounts, fx_to_sar={"SAR": Decimal("1"), "USD": USD_SAR_PEG,
                                                                      "USDT": USDT_SAR})
         cal = SessionCalendar()
         cal.owner_windows[Market.CRYPTO_SPOT] = None   # crypto trades 24/7 (paper account)
+        if Market.US_EQUITY in etoro_markets:
+            open_us_sessions(cal)                      # owner switched US stocks on: regular session only
         self.state = RiskState()
         self.risk = RiskEngine(self.config, self.state, cal)
         self._exec = threading.RLock()            # one execution actor: cycle, entries, exits, flatten
@@ -168,7 +172,7 @@ class CompanyRuntime:
             return self.free.quote(order.instrument.symbol)
         self.abyan_quote_source = self.free.name if self.free is not None else None
         self.abyan = AbyanBroker(ABYAN_ACCOUNT, Decimal("0"), _us_quote, clock)
-        self.etoro = EtoroService(self, etoro_client, etoro_allocation)
+        self.etoro = EtoroService(self, etoro_client, etoro_allocation, markets=etoro_markets)
         self.gateway = ExecutionGateway(self.risk, {ACCOUNT: self.broker, ABYAN_ACCOUNT: self.abyan,
                                                     self.etoro.desk.broker.account_id: self.etoro.desk.broker},
                                         self.notifier, self._audit)

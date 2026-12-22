@@ -15,18 +15,19 @@ from titan.adapters.registry import directory
 from titan.api.server import create_app
 from titan.company.runtime import CompanyRuntime
 from titan.config import ConfigError
-from titan.domain.models import Environment
+from titan.domain.models import Environment, Market
 from titan.etoro import strategies as strat
 from titan.etoro.client import BlockedOperation, EtoroAuthError, EtoroClient, EtoroError, RateLimiter
-from titan.etoro.desk import ACCOUNT, EtoroPaperBroker
+from titan.etoro.desk import ACCOUNT, EtoroPaperBroker, PaperDesk, markets_from_env
 from titan.llm.team import AITeam, SeatError
+from titan.market import calendar as mcal
 
 CRYPTO = {"BTC": 1, "ETH": 2, "SOL": 3}
 
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
-    for k in ("TITAN_AI_TEAM", "TITAN_ETORO_PAPER_SAR", "TITAN_ETORO_PROXY_AUTH", "OPENAI_API_KEY", "GEMINI_API_KEY",
+    for k in ("TITAN_AI_TEAM", "TITAN_ETORO_PAPER_SAR", "TITAN_ETORO_PAPER_MARKETS", "TITAN_ETORO_PROXY_AUTH", "OPENAI_API_KEY", "GEMINI_API_KEY",
               "ANTHROPIC_API_KEY", "TITAN_SECRET_OPENAI_API_KEY", "TITAN_SECRET_GEMINI_API_KEY"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("TITAN_FREE_DATA", "0")
@@ -80,9 +81,9 @@ class FakeEtoro:
                 for i in ids}
 
 
-def make(tmp_path, client=None, alloc="1000", secrets=None):
+def make(tmp_path, client=None, alloc="1000", secrets=None, markets=None):
     return CompanyRuntime(tmp_path, binance=FakeBinance(), stooq=FakeStooq(), secret_store=secrets or DictSecrets(),
-                          seed=1, etoro_client=client or FakeEtoro(), etoro_allocation=D(alloc))
+                          seed=1, etoro_client=client or FakeEtoro(), etoro_allocation=D(alloc), etoro_markets=markets)
 
 
 def signal(on=True):
@@ -261,7 +262,7 @@ def answer(verdict):
     return call
 
 
-def team_rt(tmp_path, monkeypatch, verdict="approve", approved=True):
+def team_rt(tmp_path, monkeypatch, verdict="approve", approved=True, markets=None):
     monkeypatch.setenv("TITAN_AI_TEAM", "1")
     s = DictSecrets()
     s.set("openai_api_key", "k")
@@ -269,7 +270,8 @@ def team_rt(tmp_path, monkeypatch, verdict="approve", approved=True):
     rt.etoro.team._calls = {"chatgpt": answer(verdict)}
     rt.store.put("etoro:research", {"ts": datetime.now(timezone.utc).isoformat(), "code": rt.etoro.code_hash, "assets": [],
                                     "sources": ["etoro"], "costs": {},
-                                    "scoreboard": [{"key": "breakout", "ar": "x", "approved_for_paper": approved}]})
+                                    "scoreboard": [{"key": "breakout", "ar": "x", "approved_for_paper": approved,
+                                                    "markets": markets or {"crypto_spot": {"approved": approved}}}]})
     return rt
 
 
@@ -359,13 +361,116 @@ def test_carry_never_loses_more_than_everything():
     assert f["return"] == pytest.approx((1 - 5.5e-4) ** 1199 * flat[1499] / flat[300] - 1)
 
 
+def bt(win, loss, trades=70):
+    m = {"trades": trades, "gross_win": win, "gross_loss": loss, "return": 0.1, "sharpe": 1.0, "max_drawdown": 0.1}
+    return {"strategies": {k: {"in_sample": m, "oos": m, "oos_2x_cost": m} for k in strat.STRATEGIES},
+            "buy_hold": {"sharpe": 0.0}}
+
+
 def test_strategy_must_also_pass_in_the_market_we_can_trade():
-    def asset(win, loss):
-        m = {"trades": 50, "gross_win": win, "gross_loss": loss, "return": 0.1, "sharpe": 1.0, "max_drawdown": 0.1}
-        return {"strategies": {k: {"in_sample": m, "oos": m, "oos_2x_cost": m} for k in strat.STRATEGIES},
-                "buy_hold": {"sharpe": 0.0}}
-    a = {"SPY": asset(9.0, 1.0), "BTC": asset(0.9, 1.0)}
-    assert all(r["approved_for_paper"] for r in strat.scoreboard(a))
-    assert not any(r["approved_for_paper"] for r in strat.scoreboard(a, {"BTC"}))
-    assert not any(r["approved_for_paper"] for r in strat.scoreboard({"SPY": a["SPY"]}, {"BTC"}))
-    assert all(r["approved_for_paper"] for r in strat.scoreboard({"SPY": a["SPY"], "BTC": asset(2.0, 1.0)}, {"BTC"}))
+    a, g = {"SPY": bt(9.0, 1.0), "BTC": bt(0.9, 1.0)}, {"us": {"SPY"}, "crypto": {"BTC"}}
+    for r in strat.scoreboard(a, g):
+        assert r["approved_for_paper"] and r["markets"]["us"]["approved"] and not r["markets"]["crypto"]["approved"]
+    assert not any(r["approved_for_paper"] for r in strat.scoreboard(a, {"crypto": {"BTC"}}))
+    # a market whose basket is incomplete gets no verdict, and too few trades is a failure
+    assert not any(r["approved_for_paper"] for r in strat.scoreboard({"SPY": a["SPY"]}, {"us": {"SPY", "QQQ"}}))
+    few = {"SPY": bt(9.0, 1.0), "BTC": bt(9.0, 1.0, trades=22)}
+    assert not any(r["markets"]["crypto"]["approved"] for r in strat.scoreboard(few, g))
+
+
+# ------------------------------------------------------------------ US stocks and funds
+CR, US = Market.CRYPTO_SPOT, Market.US_EQUITY
+OPEN = datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc)          # Wednesday 10:00 New York
+
+
+def us_desk(tmp_path, monkeypatch, now=OPEN, client=None, markets=frozenset({US})):
+    clock = {"now": now}
+    monkeypatch.setattr(PaperDesk, "_now", staticmethod(lambda: clock["now"]))
+    c = client or FakeEtoro()
+    c.rates = lambda ids: {i: {"instrumentId": i, "bid": c.bid, "ask": c.bid * 1.0002, "quoteType": "realtime",
+                               "date": (clock["now"] - timedelta(seconds=c.age)).isoformat()} for i in ids}
+    rt = make(tmp_path, c, alloc="3000", markets=markets)
+    rt.etoro.desk.ids = {"SPY": 3000, "BTC": 1}
+    return rt, rt.etoro.desk, c, clock
+
+
+def us_signal(on=True):
+    return {"SPY": {"date": "2026-12-22", "atr_pct": 0.01, "signals": {"breakout": on}, "entries": ["breakout"]}}
+
+
+def test_us_market_is_off_until_the_owner_enables_it(tmp_path, monkeypatch):
+    rt, d, _, _ = us_desk(tmp_path, monkeypatch, markets=None)
+    assert d.markets == {CR} and d.step(us_signal(), ["breakout"])["actions"] == []
+    assert not rt.risk.calendar.is_open_for_new_positions(US, OPEN)
+    monkeypatch.setenv("TITAN_ETORO_PAPER_MARKETS", "us, crypto")
+    assert markets_from_env() == {CR, US}
+    monkeypatch.setenv("TITAN_ETORO_PAPER_MARKETS", "futures")
+    with pytest.raises(ValueError):
+        markets_from_env()
+
+
+def test_us_round_trip_charges_the_us_fee(tmp_path, monkeypatch):
+    rt, d, _, _ = us_desk(tmp_path, monkeypatch)
+    a = d.step(us_signal(), ["breakout"])["actions"][0]
+    assert a["status"] == "filled", a
+    p = next(iter(d.broker.positions.values()))
+    assert p.instrument.market == US and p.quantity * p.avg_price * D("3.75") <= D("600")
+    assert d.broker.cash == D("800") - p.quantity * p.avg_price * D("1.0015")
+    assert d.step(us_signal(False), ["breakout"])["actions"][0]["strategy"] == "exit signal" and not d.broker.positions
+
+
+@pytest.mark.parametrize("now,is_open", [
+    (OPEN, True), (OPEN.replace(hour=14, minute=29), False), (OPEN.replace(hour=21), False),
+    (datetime(2026, 12, 24, 17, 59, tzinfo=timezone.utc), True),       # early close 13:00 New York
+    (datetime(2026, 12, 24, 18, 0, tzinfo=timezone.utc), False),
+    (datetime(2026, 12, 25, 15, 0, tzinfo=timezone.utc), False),       # Christmas
+    (datetime(2026, 12, 26, 15, 0, tzinfo=timezone.utc), False),       # Saturday
+    (datetime(2028, 1, 5, 15, 0, tzinfo=timezone.utc), False)])        # no verified calendar for 2028
+def test_us_entries_only_in_a_verified_session(tmp_path, monkeypatch, now, is_open):
+    rt, d, _, _ = us_desk(tmp_path, monkeypatch, now)
+    assert rt.risk.calendar.is_open_for_new_positions(US, now) is is_open is mcal.status("us_equities", now)["open"]
+    assert bool(d.step(us_signal(), ["breakout"])["actions"]) is is_open
+
+
+def test_us_exits_wait_for_the_open_and_a_fresh_price(tmp_path, monkeypatch):
+    rt, d, c, clock = us_desk(tmp_path, monkeypatch)
+    d.step(us_signal(), ["breakout"])
+    c.bid = 80.0                                                       # far below the stop, but the market is closed
+    clock["now"] = OPEN.replace(hour=23)
+    assert d.step(us_signal(), ["breakout"])["actions"] == [] and d.broker.positions
+    assert d.flatten("owner")[0]["status"] == "deferred_to_open" and d.status()["close_at_open"] == ["SPY"]
+    clock["now"], c.age = datetime(2026, 12, 24, 14, 31, tzinfo=timezone.utc), 600
+    assert d.step({}, [])["actions"] == []                             # stale quote right after the open
+    c.age = 0
+    clock["now"] += timedelta(seconds=60)
+    rt.state.engage_kill_switch("test")                                # exits still work with the kill switch on
+    assert d.step({}, [])["actions"][0]["strategy"] == "owner" and not d.broker.positions
+    assert d.status()["close_at_open"] == []
+
+
+def test_position_can_be_closed_after_its_market_is_switched_off(tmp_path, monkeypatch):
+    rt, d, c, _ = us_desk(tmp_path, monkeypatch)
+    d.step(us_signal(), ["breakout"])
+    _, d2, _, _ = us_desk(tmp_path, monkeypatch, markets=frozenset({CR}))
+    out = d2.flatten("off")
+    assert out[0]["status"] == "filled", out[0]["reasons"]
+
+
+def test_strategy_enters_only_markets_it_passed_in(tmp_path, monkeypatch):
+    rt, d, _, _ = us_desk(tmp_path, monkeypatch, markets=frozenset({CR, US}))
+    a = {**us_signal(), "BTC": {"date": "2026-12-22", "atr_pct": 0.01, "signals": {"breakout": True}, "entries": []}}
+    assert [x["symbol"] for x in d.step(a, ["breakout"])["actions"]] == ["SPY"]
+
+
+def test_us_needs_the_last_session_bar(tmp_path):
+    e = make(tmp_path, markets=frozenset({US})).etoro
+    last = datetime.now(timezone.utc).date() - timedelta(days=1)
+    while not mcal.is_trading_day("us_equities", last):
+        last -= timedelta(days=1)
+    assert e._bar_current("SPY", last.isoformat()) and not e._bar_current("SPY", (last - timedelta(days=1)).isoformat())
+
+
+def test_passing_only_in_a_switched_off_market_is_not_adopted(tmp_path, monkeypatch):
+    rt = team_rt(tmp_path, monkeypatch, markets={US.value: {"approved": True}, CR.value: {"approved": False}})
+    rt.etoro.review()
+    assert rt.etoro.adoption() == {"breakout": "market_off"}

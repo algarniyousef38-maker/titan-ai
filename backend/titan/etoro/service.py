@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import json
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -14,9 +15,11 @@ from decimal import Decimal, InvalidOperation
 
 from titan.etoro import strategies as strat
 from titan.etoro.client import EtoroAuthError, EtoroClient, EtoroError
-from titan.etoro.desk import PaperDesk
-from titan.etoro.universe import CLASS_AR, COSTS, UNIVERSE, classify
+from titan.domain.models import Market
+from titan.etoro.desk import PaperDesk, markets_from_env
+from titan.etoro.universe import BY_SYMBOL, CLASS_AR, COSTS, GATES, UNIVERSE, classify
 from titan.llm.team import AITeam
+from titan.market import calendar as mcal
 from titan.store.db import iso
 
 AUTH_RETRY = timedelta(hours=1)
@@ -46,14 +49,16 @@ def client_from(secrets) -> EtoroClient:
 
 class EtoroService:
     def __init__(self, rt, client: EtoroClient | None = None, allocation: Decimal | None = None,
-                 team: AITeam | None = None):
+                 team: AITeam | None = None, markets: frozenset[Market] | None = None):
         self.rt, self.store = rt, rt.store
         self.client = client or client_from(rt._secrets)
         self.team = team or AITeam(rt.store, rt._secrets)
-        self.desk = PaperDesk(rt, self.client, allocation_from_env() if allocation is None else allocation)
+        self.desk = PaperDesk(rt, self.client, allocation_from_env() if allocation is None else allocation,
+                              markets_from_env() if markets is None else markets)
         self.busy: set[str] = set()
         self._lock = threading.Lock()
-        self.code_hash = hashlib.sha256(inspect.getsource(strat).encode()).hexdigest()[:12]
+        self.code_hash = hashlib.sha256((inspect.getsource(strat) + json.dumps(
+            [repr(UNIVERSE), COSTS, {k: sorted(v) for k, v in GATES.items()}])).encode()).hexdigest()[:12]
         self.desk.ids = self._ids()
 
     def _ids(self) -> dict[str, int]:
@@ -154,7 +159,7 @@ class EtoroService:
         with ThreadPoolExecutor(4) as ex:
             done = list(ex.map(one, UNIVERSE))
         good = {a.etoro: r for a, r, _, e in done if e is None}
-        board = strat.scoreboard(good, {a.etoro for a in UNIVERSE if a.cls == "crypto"})
+        board = strat.scoreboard(good, GATES)
         assets = []
         for a, r, an, e in done:
             row = {"symbol": a.etoro, "ar": a.name_ar, "cls": a.cls, "error": e}
@@ -186,23 +191,48 @@ class EtoroService:
         return rec
 
     def adoption(self) -> dict[str, str]:
-        """strategy -> adopted | failed_backtest | awaiting_chatgpt | rejected_by_chatgpt"""
+        """strategy -> adopted | failed_backtest | market_off | awaiting_chatgpt | rejected_by_chatgpt"""
         r, rev = self.store.get("etoro:research"), self.store.get("etoro:review", {})
         if not r or r["code"] != self.code_hash:
             return {}
         valid = rev.get("code") == self.code_hash and self._age_ok("etoro:review", REVIEW_TTL)
         votes = rev["seats"]["chatgpt"]["verdicts"] if valid else {}
         return {x["key"]: "failed_backtest" if not x["approved_for_paper"]
+                else "market_off" if not self._entry_markets(x)
                 else "awaiting_chatgpt" if x["key"] not in votes
                 else "adopted" if votes[x["key"]] == "approve" else "rejected_by_chatgpt" for x in r["scoreboard"]}
 
+    def _entry_markets(self, row: dict) -> set[str]:
+        """Switched-on markets in which this strategy passed on its own."""
+        return {m for m, v in row.get("markets", {}).items() if v["approved"]} & {m.value for m in self.desk.markets}
+
+    def _bar_current(self, symbol: str, day: str) -> bool:
+        """Entries need the newest closed bar: the last NYSE session for US symbols, two days for crypto."""
+        d, today = datetime.fromisoformat(day).date(), datetime.now(timezone.utc).date()
+        if BY_SYMBOL[symbol].market != Market.US_EQUITY:
+            return (today - d).days <= 2
+        last = today - timedelta(days=1)
+        while not mcal.is_trading_day("us_equities", last):
+            last -= timedelta(days=1)
+        return d >= last
+
+    def _research_due(self) -> bool:
+        if not self._age_ok("etoro:research", DAILY):
+            return True
+        if Market.US_EQUITY not in self.desk.markets or self._age_ok("etoro:research", timedelta(hours=1)):
+            return False
+        return any(not x["error"] and BY_SYMBOL[x["symbol"]].market == Market.US_EQUITY
+                   and not self._bar_current(x["symbol"], x["analysis"]["date"]) for x in self.store.get("etoro:research")["assets"]
+                   if x["symbol"] in BY_SYMBOL)
+
     def trade(self) -> dict:
-        r = self.store.get("etoro:research") or {"assets": []}
-        an = {}
+        r = self.store.get("etoro:research") or {"assets": [], "scoreboard": []}
+        an, ok = {}, {x["key"]: self._entry_markets(x) for x in r["scoreboard"]}
         for x in r["assets"]:
-            if x["cls"] == "crypto" and not x["error"] and x["analysis"]["source"] == "etoro" and \
-                    (datetime.now(timezone.utc).date() - datetime.fromisoformat(x["analysis"]["date"]).date()).days <= 2:
-                an[x["symbol"]] = x["analysis"]
+            a = BY_SYMBOL.get(x["symbol"])
+            if a and a.market and not x["error"] and x["analysis"]["source"] == "etoro" and \
+                    self._bar_current(a.etoro, x["analysis"]["date"]):
+                an[a.etoro] = {**x["analysis"], "entries": [k for k, v in ok.items() if a.market.value in v]}
         return self.desk.step(an, [k for k, v in self.adoption().items() if v == "adopted"])
 
     # ------------------------------------------------------------ report
@@ -294,7 +324,7 @@ class EtoroService:
                 self._guard("refresh", self.connect)
             if self.connected and not self._age_ok("etoro:markets", DAILY):
                 self._guard("refresh", self.discover)
-        if (self.connected or self.rt.free is not None) and not self._age_ok("etoro:research", DAILY):
+        if (self.connected or self.rt.free is not None) and self._research_due():
             self._guard("research", self.research)
         waiting = "awaiting_chatgpt" in self.adoption().values()
         if waiting and self.team.state("chatgpt") == "ready" and not self._age_ok("etoro:review_attempt", DAILY):
