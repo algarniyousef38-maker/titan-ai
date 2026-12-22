@@ -1,0 +1,31 @@
+// Browser test for the eToro page. Usage: node tests/ui/etoro.spec.js <base_url> <token_file> <screenshot_dir>
+const { chromium } = require('playwright');
+const fs = require('fs');
+const [base, tokFile, shots] = process.argv.slice(2);
+let fails = 0;
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(base + '/etoro');
+  await page.waitForSelector('#needLogin:not(.hide)');
+  ok(!(await page.isVisible('#app')), 'no data before owner login');
+  await page.request.post(base + '/api/login', { data: { token: fs.readFileSync(tokFile, 'utf8').trim() } });
+  await page.reload();
+  await page.waitForSelector('#app:not(.hide)');
+  ok(await page.evaluate(() => document.documentElement.dir) === 'rtl', 'Arabic RTL by default');
+  ok((await page.textContent('header')).includes('ورقي'), 'paper-only label shown');
+  ok((await page.textContent('#kpi')).includes('غير متاح'), 'missing data shown as unavailable');
+  ok((await page.locator('#team tr').count()) === 3, 'three team members listed');
+  ok((await page.textContent('#team')).includes('لم يُستشر بعد'), 'no invented consultation');
+  await page.click('#lang');
+  ok(await page.evaluate(() => document.documentElement.dir) === 'ltr', 'English toggle');
+  await page.setViewportSize({ width: 390, height: 800 });
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll on a phone');
+  await page.screenshot({ path: shots + '/etoro.png' });
+  ok(errors.length === 0, 'no page errors ' + errors.join(' '));
+  await browser.close();
+  process.exit(fails ? 1 : 0);
+})();

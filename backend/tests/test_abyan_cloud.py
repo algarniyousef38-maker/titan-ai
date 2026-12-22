@@ -137,7 +137,7 @@ def test_cloud_app_hsts_and_brokers(monkeypatch):
     m = c.get("/api/markets", headers={"X-Titan-Token": rt.owner_token}).json()
     assert "abyan" in m["brokers"] and any(b["key"] == "abyan" for b in m["broker_directory"])
     hq = c.get("/api/hq", headers={"X-Titan-Token": rt.owner_token}).json()
-    assert [b["key"] for b in hq["brokers"]] == ["paper", "binance", "abyan", "ibkr", "sahmk", "saudi"]
+    assert [b["key"] for b in hq["brokers"]] == ["paper", "binance", "abyan", "etoro", "ibkr", "sahmk", "saudi"]
     assert all(b["mode"] in ("PAPER", "DATA") for b in hq["brokers"])
 
 

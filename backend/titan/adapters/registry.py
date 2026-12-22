@@ -11,6 +11,9 @@ from titan.adapters.abyan import AbyanBroker
 def directory(rt) -> list[dict]:
     testnet = getattr(rt, "execution_venue", "") == "Binance Spot testnet"
     abyan = getattr(rt, "abyan", None)
+    et = getattr(rt, "etoro", None)
+    et_state = (rt.store.get("etoro:status") or {}).get("state") if et else None
+    et_on = bool(et and et.connected)
     return [
         {"key": "paper", "ar": "المحاكي الورقي", "en": "Paper simulator", "markets": ["crypto_spot"],
          "status": "connected", "mode": "PAPER", "detail_en": f"connected ({getattr(rt, 'execution_venue', '')})",
@@ -25,6 +28,13 @@ def directory(rt) -> list[dict]:
          "detail_en": "paper simulation via ExecutionGateway; live: unavailable (no public server API, "
                       "orders need in-app confirmation)",
          "detail_ar": "محاكاة ورقية عبر بوابة التنفيذ؛ الحي غير متاح (لا توجد واجهة برمجية عامة، والأوامر تحتاج تأكيدًا داخل التطبيق)"},
+        {"key": "etoro", "ar": "eToro", "en": "eToro",
+         "markets": ["stocks", "etf", "crypto_spot", "fx", "indices", "commodities"],
+         "status": "paper_only" if et_on else "not_configured", "mode": "PAPER",
+         "detail_en": "official MCP server, read-only; paper simulation via ExecutionGateway; real trading disabled in code. "
+                      + ("connected" if et_on else "key refused by eToro" if et_state == "auth_failed" else "not connected"),
+         "detail_ar": "الخادم الرسمي للقراءة فقط؛ محاكاة ورقية عبر بوابة التنفيذ؛ التداول الحقيقي معطل برمجيًا. "
+                      + ("متصل" if et_on else "المفتاح مرفوض من eToro" if et_state == "auth_failed" else "غير متصل")},
         {"key": "ibkr", "ar": "Interactive Brokers", "en": "Interactive Brokers", "markets": ["us_equity", "us_options"],
          "status": "not_configured", "mode": "PAPER",
          "detail_en": "not connected (needs IB Gateway + paper account login)",

@@ -1,0 +1,348 @@
+"""eToro integration: read-only client, strategies, paper desk behind the risk engine, AI team, API."""
+from __future__ import annotations
+
+import json
+import random
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal as D
+
+import pytest
+from fastapi.testclient import TestClient
+
+from fakes import DictSecrets, FakeBinance, FakeStooq
+from titan.adapters.base import AdapterUnavailable, Bar
+from titan.adapters.registry import directory
+from titan.api.server import create_app
+from titan.company.runtime import CompanyRuntime
+from titan.config import ConfigError
+from titan.domain.models import Environment
+from titan.etoro import strategies as strat
+from titan.etoro.client import BlockedOperation, EtoroAuthError, EtoroClient, EtoroError, RateLimiter
+from titan.etoro.desk import ACCOUNT, EtoroPaperBroker
+from titan.llm.team import AITeam, SeatError
+
+CRYPTO = {"BTC": 1, "ETH": 2, "SOL": 3}
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch):
+    for k in ("TITAN_AI_TEAM", "TITAN_ETORO_PAPER_SAR", "TITAN_ETORO_PROXY_AUTH", "OPENAI_API_KEY", "GEMINI_API_KEY",
+              "ANTHROPIC_API_KEY", "TITAN_SECRET_OPENAI_API_KEY", "TITAN_SECRET_GEMINI_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("TITAN_FREE_DATA", "0")
+
+
+def rising(n=700, source="etoro", seed=1):
+    """Uptrend with noise, ending yesterday."""
+    r, px, out = random.Random(seed), 100.0, []
+    t0 = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=n)
+    for i in range(n):
+        o = px
+        px *= 1 + 0.002 + r.gauss(0, 0.012)
+        out.append(Bar(t0 + timedelta(days=i), D(str(o)), D(str(max(o, px) * 1.004)), D(str(min(o, px) * 0.996)),
+                       D(str(px)), D("1000"), source))
+    return out
+
+
+class FakeEtoro:
+    """Stands in for EtoroClient in service tests."""
+    configured, calls = True, 0
+
+    def __init__(self, auth=True):
+        self.auth, self.bid, self.kind, self.age = auth, 100.0, "realtime", 0
+
+    def catalog(self):
+        return {"api_version": "v1", "skill_version": "1", "routes": 153, "groups": {}}
+
+    def scopes(self):
+        if not self.auth:
+            raise EtoroAuthError("eToro rejected the key (InvalidKey)", 422, "InvalidKey")
+        return ["etoro-public:market-data:read"]
+
+    def instrument_types(self):
+        return {10: "Crypto Currencies", 5: "Stocks"}
+
+    def instruments(self):
+        rows = [{"instrumentId": i, "internalSymbolFull": s, "displayname": s, "instrumentTypeID": 10,
+                 "isCurrentlyTradable": True, "isBuyEnabled": True} for s, i in CRYPTO.items()]
+        rows.append({"instrumentId": 9, "internalSymbolFull": "AAPL", "displayname": "Apple", "instrumentTypeID": 5,
+                     "isCurrentlyTradable": False, "isBuyEnabled": True})
+        rows.append({"instrumentId": 10, "internalSymbolFull": "OLD", "instrumentTypeID": 5, "isDelisted": True})
+        return rows, True
+
+    def daily_bars(self, iid, count=1000):
+        return rising(seed=iid)
+
+    def rates(self, ids):
+        ts = (datetime.now(timezone.utc) - timedelta(seconds=self.age)).isoformat()
+        return {i: {"instrumentId": i, "bid": self.bid, "ask": self.bid * 1.0005, "date": ts, "quoteType": self.kind}
+                for i in ids}
+
+
+def make(tmp_path, client=None, alloc="1000", secrets=None):
+    return CompanyRuntime(tmp_path, binance=FakeBinance(), stooq=FakeStooq(), secret_store=secrets or DictSecrets(),
+                          seed=1, etoro_client=client or FakeEtoro(), etoro_allocation=D(alloc))
+
+
+def signal(on=True):
+    d = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
+    return {"BTC": {"date": d, "atr_pct": 0.03, "signals": {"breakout": on}}}
+
+
+def desk_ready(rt):
+    rt.etoro.desk.ids = dict(CRYPTO)
+    return rt.etoro.desk
+
+
+# ------------------------------------------------------------------ client
+def reply(payload, status=200):
+    return lambda body, headers: (status, "event: message\ndata: " + json.dumps(
+        {"result": {"content": [{"type": "text", "text": json.dumps(payload)}]}}))
+
+
+def no_net(body, headers):
+    raise AssertionError("network must not be reached")
+
+
+@pytest.mark.parametrize("tool", ["execute-write", "place-trade", "place-close", "prepare-trade", "get-portfolio"])
+def test_client_blocks_every_tool_outside_read_list(tool):
+    with pytest.raises(BlockedOperation):
+        EtoroClient("k", http=no_net).call(tool, {})
+
+
+@pytest.mark.parametrize("path", [
+    "/api/v2/trading/execution/demo/orders", "/api/v2/trading/info/real/costs", "/api/v2/trading/info/costs",
+    "/api/v1/market-data/instruments/1/history/candles/desc/OneDay/10/../../../../trading",
+    "/api/v2/market-data/rates\n", "https://evil.example/api/v2/market-data/rates", "", "/api/v1/money/transfer"])
+def test_client_blocks_paths_outside_market_data(path):
+    with pytest.raises(BlockedOperation):
+        EtoroClient("k", http=no_net).read(path)
+
+
+def test_client_without_key_never_calls_out():
+    with pytest.raises(EtoroAuthError):
+        EtoroClient(http=no_net).rates([1])
+
+
+def test_invalid_key_is_auth_error_and_key_never_leaks():
+    c = EtoroClient("SECRET-KEY", http=reply({"statusCode": 422, "isSuccess": False,
+                                              "body": '{"errorCode":"InvalidKey","errorMessage":"Key is invalid"}'}))
+    with pytest.raises(EtoroAuthError) as e:
+        c.scopes()
+    assert "SECRET-KEY" not in str(e.value) + repr(c) + str(c.last_error)
+
+
+def test_scopes_drop_personal_data():
+    c = EtoroClient("k", http=reply({"statusCode": 200, "profile": {"firstName": "X", "scopes": ["b", "a"]}}))
+    assert c.scopes() == ["a", "b"]
+
+
+def test_candles_parsed_oldest_first_and_bad_rows_dropped():
+    k = [{"fromDate": f"2026-01-0{d}T00:00:00Z", "open": o, "high": 3, "low": 1, "close": 2, "volume": 5}
+         for d, o in ((3, 2), (2, 0), (1, 2))]
+    body = json.dumps({"candles": [{"candles": k}]})
+    bars = EtoroClient("k", http=reply({"statusCode": 200, "body": body, "error": None})).daily_bars(7)
+    assert [b.ts.day for b in bars] == [1, 3] and bars[0].source == "etoro"
+
+
+def test_truncated_or_malformed_answers_are_errors():
+    for p in ({"statusCode": 200, "body": "{", "bodyTruncated": True}, {"statusCode": 200, "body": "<html>"},
+              {"statusCode": 429, "body": "slow down"}):
+        with pytest.raises(EtoroError):
+            EtoroClient("k", http=reply(p)).rates([1])
+    with pytest.raises(EtoroError):
+        EtoroClient("k", http=lambda b, h: (200, "not json")).rates([1])
+
+
+def test_rate_limiter_waits_instead_of_exceeding_limit():
+    t = [0.0]
+    lim = RateLimiter({"m": (2, 60.0)}, clock=lambda: t[0], sleep=lambda s: t.__setitem__(0, t[0] + s))
+    for _ in range(5):
+        lim.wait("m")
+    assert t[0] >= 120
+
+
+# ------------------------------------------------------------------ strategies
+def test_signals_do_not_look_ahead():
+    bars = rising(500)
+    full, cut = strat.columns(bars), strat.columns(bars[:400])
+    for name, (_, fn) in strat.STRATEGIES.items():
+        assert fn(*full)[:400] == fn(*cut), name
+
+
+def test_costs_and_stops_are_charged():
+    bars = rising(500)
+    ts, cols = [b.ts for b in bars], strat.columns(bars)
+    want = strat.sma_trend(*cols)
+    free, paid = (strat.simulate(want, ts, cols, 200, 500, c, 0) for c in (0, 100))
+    assert free["trades"] == paid["trades"] > 0 and paid["return"] < free["return"]
+    o, h, l, c, v = (list(x) for x in cols)
+    l[300] = o[300] = c[300] = 1.0                      # crash through the stop: filled at the open, not at the stop
+    assert strat.simulate([True] * 500, ts, (o, h, l, c, v), 290, 301, 0, 0)["return"] < -0.9
+
+
+def test_scoreboard_rejects_small_samples():
+    a = strat.evaluate_asset(rising(), (10, 0))
+    assert not any(r["approved_for_paper"] for r in strat.scoreboard({"X": a}))
+
+
+def test_liquidity_units_per_asset_class():
+    y = rising(source="yfinance-delayed")
+    assert strat.traded_value(y, "crypto") == 1000 < strat.traded_value(y, "stock")
+    assert strat.traded_value(y, "index") is None and strat.traded_value(rising(), "stock") is None
+
+
+# ------------------------------------------------------------------ paper desk
+def test_real_broker_cannot_be_built():
+    with pytest.raises(AdapterUnavailable):
+        EtoroPaperBroker(D("1"), None, None, environment=Environment.LIVE)
+
+
+def test_default_has_no_account_and_existing_config_is_unchanged(tmp_path):
+    rt = make(tmp_path, alloc="0")
+    assert [a.account_id for a in rt.config.accounts] == ["paper-crypto"] and ACCOUNT not in rt.state.accounts
+    assert rt.etoro.desk.step(signal(), ["breakout"]) == {"skipped": "no allocation"}
+
+
+def test_total_cap_still_enforced(tmp_path):
+    with pytest.raises(ConfigError):
+        make(tmp_path, alloc="3000.01")
+
+
+def test_entry_is_sized_by_risk_and_never_duplicated(tmp_path):
+    rt = make(tmp_path)
+    d = desk_ready(rt)
+    out = d.step(signal(), ["breakout"])
+    assert out["actions"][0]["status"] == "filled", out
+    p = next(iter(d.broker.positions.values()))
+    assert p.quantity * p.avg_price * D("3.75") <= D("200")            # 20% of 1,000 SAR
+    d.flatten("test")
+    assert d.step(signal(), ["breakout"])["actions"] == []              # same bar, same strategy: once only
+    again = make(tmp_path)                                              # ...also after a restart
+    assert desk_ready(again).step(signal(), ["breakout"])["actions"] == []
+    assert again.etoro.desk.broker.cash == d.broker.cash and len(rt.store.get("etoro:trades")) == 1
+
+
+def test_stop_loss_closes_position(tmp_path):
+    c = FakeEtoro()
+    d = desk_ready(make(tmp_path, c))
+    d.step(signal(), ["breakout"])
+    c.bid = 85.0
+    d._quotes.clear()
+    out = d.step(signal(), ["breakout"])
+    assert out["actions"][0]["strategy"] == "stop-loss" and not d.broker.positions
+    assert d.rt.store.get("etoro:trades")[0]["pnl_sar"] < 0
+
+
+@pytest.mark.parametrize("field,value,reason", [("kind", "delayed", "QUOTE_DELAYED"), ("age", 60, "QUOTE_STALE")])
+def test_bad_quotes_cannot_open(tmp_path, field, value, reason):
+    c = FakeEtoro()
+    setattr(c, field, value)
+    d = desk_ready(make(tmp_path, c))
+    out = d.step(signal(), ["breakout"])
+    assert reason in out["actions"][0]["reasons"] and not d.broker.positions
+
+
+def test_kill_switch_blocks_entries_and_flatten_covers_etoro(tmp_path):
+    rt = make(tmp_path)
+    d = desk_ready(rt)
+    d.step(signal(), ["breakout"])
+    rt.engage_kill("test")
+    assert rt.flatten_all("test") and not d.broker.positions
+    assert d.step({"ETH": signal()["BTC"]}, ["breakout"])["blocked"] == "kill switch"
+
+
+# ------------------------------------------------------------------ service + AI team
+def answer(verdict):
+    def call(key, system, user):
+        keys = json.loads(user)["strategy_keys"]
+        return json.dumps({"verdicts": {k: verdict for k in keys}, "summary_ar": "م", "risks_ar": []}), "m", 100, 50
+    return call
+
+
+def team_rt(tmp_path, monkeypatch, verdict="approve", approved=True):
+    monkeypatch.setenv("TITAN_AI_TEAM", "1")
+    s = DictSecrets()
+    s.set("openai_api_key", "k")
+    rt = make(tmp_path, secrets=s)
+    rt.etoro.team._calls = {"chatgpt": answer(verdict)}
+    rt.store.put("etoro:research", {"ts": datetime.now(timezone.utc).isoformat(), "code": rt.etoro.code_hash, "assets": [],
+                                    "sources": ["etoro"], "costs": {},
+                                    "scoreboard": [{"key": "breakout", "ar": "x", "approved_for_paper": approved}]})
+    return rt
+
+
+def test_invalid_key_is_reported_and_not_retried_every_minute(tmp_path):
+    c = FakeEtoro(auth=False)
+    rt = make(tmp_path, c)
+    n = []
+    c.catalog = lambda: n.append(1) or {}
+    rt.etoro.tick()
+    rt.etoro.tick()
+    assert len(n) == 1 and not rt.etoro.connected
+    assert rt.store.get("etoro:status")["state"] == "auth_failed" and any("ترفض المفتاح" in b for b in rt.etoro.blockers())
+
+
+def test_discovery_counts_markets_and_reports_missing_symbols(tmp_path):
+    rt = make(tmp_path)
+    rt.etoro.connect()
+    m = rt.etoro.discover()
+    assert m["total"] == 4 and m["types"]["Stocks"] == {"cls": "stock", "listed": 1, "tradable": 0}
+    assert m["universe"]["BTC"]["id"] == 1 and m["universe"]["GOLD"]["id"] is None
+    assert [x["symbol"] for x in rt.etoro.search("app")] == ["AAPL"]
+    r = rt.etoro.research()
+    assert r["sources"] == ["etoro"] and sum(1 for a in r["assets"] if a["error"]) == len(r["assets"]) - 4
+
+
+def test_adoption_needs_backtest_and_chatgpt(tmp_path, monkeypatch):
+    rt = team_rt(tmp_path, monkeypatch)
+    assert rt.etoro.adoption() == {"breakout": "awaiting_chatgpt"}
+    rt.etoro.review()
+    assert rt.etoro.adoption() == {"breakout": "adopted"}
+    assert rt.store.one("SELECT SUM(tokens_in+tokens_out) FROM token_usage") == 150
+    for i, v in enumerate(("reject", "needs_changes", "yes!")):
+        r2 = team_rt(tmp_path / str(i), monkeypatch, v)
+        r2.etoro.review()
+        assert r2.etoro.adoption() == {"breakout": "rejected_by_chatgpt"}
+    r3 = team_rt(tmp_path / "z", monkeypatch, approved=False)
+    r3.etoro.review()
+    assert r3.etoro.adoption() == {"breakout": "failed_backtest"}
+
+
+def test_team_never_calls_out_without_owner_approval_or_budget(tmp_path, monkeypatch):
+    s = DictSecrets()
+    s.set("openai_api_key", "k")
+    boom = {"chatgpt": lambda *a: pytest.fail("called without approval")}
+    rt = make(tmp_path)
+    t = AITeam(rt.store, s, boom)
+    r = t.consult("t", {}, ["breakout"])
+    assert r["chatgpt"]["status"] == "needs_owner_approval" and r["gemini"]["status"] == "not_configured"
+    monkeypatch.setenv("TITAN_AI_TEAM", "1")
+    monkeypatch.setenv("TITAN_AI_TEAM_DAILY_TOKENS", "100")
+    assert AITeam(rt.store, s, boom).consult("t", {}, ["x"])["chatgpt"]["status"] == "budget_reached"
+
+
+def test_team_failure_is_recorded_not_invented(tmp_path, monkeypatch):
+    rt = team_rt(tmp_path, monkeypatch)
+
+    def fail(*a):
+        raise SeatError("HTTP 429")
+    for fn in (fail, lambda *a: ("not json", "m", 1, 1), lambda *a: ('{"verdicts": null}', "m", 1, 1)):
+        rt.etoro.team._calls = {"chatgpt": fn}
+        assert rt.etoro.review()["seats"]["chatgpt"]["status"] == "error"
+        assert rt.etoro.adoption() == {"breakout": "awaiting_chatgpt"}
+
+
+# ------------------------------------------------------------------ API
+def test_api_needs_owner_and_has_no_trading_route(tmp_path):
+    rt = make(tmp_path)
+    c = TestClient(create_app(rt, start_loop=False))
+    assert c.get("/etoro").status_code == 200 and c.get("/api/etoro").status_code == 401
+    assert c.post("/api/etoro/refresh").status_code == 401
+    h = {"X-Titan-Token": rt.owner_token}
+    d = c.get("/api/etoro", headers=h).json()
+    assert d["mode"] == "PAPER" and d["desk"]["real_trading"] == "disabled in code" and d["research"] is None
+    for bad in ("trade", "order", "buy"):
+        assert c.post(f"/api/etoro/{bad}", headers=h).status_code == 422
+    entry = next(b for b in directory(rt) if b["key"] == "etoro")
+    assert entry["mode"] == "PAPER" and entry["status"] == "not_configured"      # link not checked yet

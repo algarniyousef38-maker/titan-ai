@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -28,6 +28,7 @@ from titan.config import IBKR_OPTIONS_MAX_SAR, PLANNING_CAPITAL_SAR
 
 DASH = Path(__file__).resolve().parents[3] / "dashboard" / "index.html"
 CMDS = DASH.with_name("commands.html")
+ETORO = DASH.with_name("etoro.html")
 STATIC = DASH.with_name("static")
 STATIC_TYPES = {".js": "text/javascript", ".glb": "model/gltf-binary", ".json": "application/json",
                 ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".png": "image/png",
@@ -166,6 +167,24 @@ def create_app(rt: CompanyRuntime, start_loop: bool = True, every_s: int = 60, c
     @app.get("/commands", include_in_schema=False)
     def commands_page():
         return FileResponse(CMDS)
+
+    @app.get("/etoro", include_in_schema=False)
+    def etoro_page():
+        return FileResponse(ETORO)
+
+    @app.get("/api/etoro", dependencies=[Depends(auth)])
+    def etoro_snapshot():
+        return rt.etoro.snapshot()
+
+    @app.get("/api/etoro/instruments", dependencies=[Depends(auth)])
+    def etoro_instruments(q: Annotated[str, Query(max_length=60)] = "", cls: Annotated[str, Query(max_length=20)] = "",
+                          limit: Annotated[int, Query(ge=1, le=500)] = 100):
+        return rt.etoro.search(q, cls, limit)
+
+    @app.post("/api/etoro/{job}", dependencies=[Depends(auth)])
+    def etoro_job(job: Literal["refresh", "research", "review"]):
+        """Read-only jobs. There is no route that sends an order to eToro."""
+        return {"started": rt.etoro.start(job), "job": job}
 
     @app.get("/static/{path:path}", include_in_schema=False)
     def static(path: str):

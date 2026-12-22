@@ -64,7 +64,8 @@ class StoreNotifier(Notifier):
 class CompanyRuntime:
     def __init__(self, data_dir: str | Path = "data", bind_host: str = "127.0.0.1", interval: str = "15m",
                  binance: BinancePublic | None = None, stooq: StooqDaily | None = None, max_workers: int = 8,
-                 secret_store=None, seed: int | None = None, cloud: bool = False, free_data=None):
+                 secret_store=None, seed: int | None = None, cloud: bool = False, free_data=None,
+                 etoro_client=None, etoro_allocation: Decimal | None = None):
         self.data_dir = Path(data_dir)
         self.store = db.open_store(data_dir)        # PostgreSQL when DATABASE_URL is set, else SQLite
         self.bind_host = bind_host
@@ -114,7 +115,14 @@ class CompanyRuntime:
                                  daily_loss_limit_pct=Decimal("0.02"), max_drawdown_pct=Decimal("0.10"),
                                  max_spread_bps=Decimal("20"), max_slippage_bps=Decimal("30"),
                                  max_quote_age_s=10, max_open_positions=3)
-        self.config = SystemRiskConfig(accounts=(acct,), fx_to_sar={"SAR": Decimal("1"), "USD": USD_SAR_PEG,
+        # eToro paper account: exists only if the owner assigned an amount (default 0). The config
+        # validator still refuses any split above the 5,000 SAR total.
+        from titan.etoro.desk import risk_account
+        from titan.etoro.service import EtoroService, allocation_from_env
+        if etoro_allocation is None:
+            etoro_allocation = allocation_from_env()
+        accounts = (acct,) + ((risk_account(etoro_allocation),) if etoro_allocation > 0 else ())
+        self.config = SystemRiskConfig(accounts=accounts, fx_to_sar={"SAR": Decimal("1"), "USD": USD_SAR_PEG,
                                                                      "USDT": USDT_SAR})
         cal = SessionCalendar()
         cal.owner_windows[Market.CRYPTO_SPOT] = None   # crypto trades 24/7 (paper account)
@@ -160,7 +168,9 @@ class CompanyRuntime:
             return self.free.quote(order.instrument.symbol)
         self.abyan_quote_source = self.free.name if self.free is not None else None
         self.abyan = AbyanBroker(ABYAN_ACCOUNT, Decimal("0"), _us_quote, clock)
-        self.gateway = ExecutionGateway(self.risk, {ACCOUNT: self.broker, ABYAN_ACCOUNT: self.abyan},
+        self.etoro = EtoroService(self, etoro_client, etoro_allocation)
+        self.gateway = ExecutionGateway(self.risk, {ACCOUNT: self.broker, ABYAN_ACCOUNT: self.abyan,
+                                                    self.etoro.desk.broker.account_id: self.etoro.desk.broker},
                                         self.notifier, self._audit)
         eq = self._equity_sar()
         peak = Decimal(str(self.store.get(self.k("peak_equity_sar"), float(eq))))
@@ -169,6 +179,7 @@ class CompanyRuntime:
         day_start = Decimal(str(day["eq"])) if day.get("date") == today else eq
         self.store.put(self.k("day_start"), {"date": today, "eq": float(day_start)})
         self.state.accounts[ACCOUNT] = AccountState(day_start, max(peak, eq), eq)
+        self.etoro.desk.attach()
         ks = self.store.get("kill_switch", {"on": False})
         if ks.get("on"):
             self.state.engage_kill_switch(ks.get("reason") or "persisted")
@@ -365,7 +376,7 @@ class CompanyRuntime:
 
     def flatten_all(self, reason: str) -> list[dict]:
         with self._exec:                      # waits for an in-flight cycle, then exits everything
-            return [self._close(p, reason) for p in list(self.broker.positions.values())]
+            return [self._close(p, reason) for p in list(self.broker.positions.values())] + self.etoro.desk.flatten(reason)
 
     # ============================================================ accounting
     def mark_to_market(self) -> dict:
@@ -715,6 +726,7 @@ class CompanyRuntime:
     def run_forever(self, every_s: int = 60, stop: threading.Event | None = None):
         self.running = True
         stop = stop or threading.Event()
+        threading.Thread(target=self.etoro.run_forever, args=(stop,), daemon=True, name="etoro-loop").start()
         while not stop.is_set():
             try:
                 self.cycle()

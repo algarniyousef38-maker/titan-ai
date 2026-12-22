@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "deny": [
+      "mcp__etoro__execute-write",
+      "mcp__etoro__place-trade",
+      "mcp__etoro__place-close"
+    ]
+  }
+}
