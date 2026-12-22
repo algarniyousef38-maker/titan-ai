@@ -2,8 +2,9 @@
 eToro at run time (EtoroService.discover); these are the liquid names we analyse and backtest.
 
 eToro symbols are resolved against the live listing before use; one that is not found is reported,
-never guessed. `cost_bps` (per side) and `carry_bps_day` are OUR conservative modelling assumptions,
-not eToro quotes: replace them with the demo cost endpoint once a valid key is configured.
+never guessed. COSTS are set at or above what eToro's demo what-if cost endpoint quoted on 2026-12-22
+for a 1x long of 10,000 USD (BTC, SOL, AAPL, AZN.L, SPY, EURUSD, USDJPY, SPX500, GOLD, OIL). Other
+symbols were not quoted, and fees change: re-check before relying on them.
 """
 from __future__ import annotations
 
@@ -21,8 +22,8 @@ class Asset:
 CLASS_AR = {"stock": "أسهم", "etf": "صناديق ETF", "crypto": "عملات رقمية", "fx": "فوركس", "index": "مؤشرات",
             "commodity": "سلع"}
 # class -> (fee + spread + slippage per side in bps, financing in bps per calendar day held)
-COSTS = {"stock": (15.0, 0.0), "etf": (12.0, 0.0), "crypto": (110.0, 0.0), "fx": (4.0, 1.0),
-         "index": (6.0, 2.0), "commodity": (10.0, 2.0)}
+COSTS = {"stock": (17.0, 0.0), "etf": (16.0, 0.0), "crypto": (110.0, 5.5), "fx": (4.0, 1.0),
+         "index": (6.0, 2.5), "commodity": (10.0, 2.5)}
 
 UNIVERSE = (
     Asset("AAPL", "AAPL", "stock", "أبل"), Asset("MSFT", "MSFT", "stock", "مايكروسوفت"),

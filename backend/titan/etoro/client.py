@@ -207,7 +207,7 @@ class EtoroClient:
 
     def instruments(self, page_size: int = 500, max_pages: int = 60) -> tuple[list[dict], bool]:
         """Every instrument eToro lists, and whether the listing is complete."""
-        fields = ("instrumentId,internalSymbolFull,displayname,instrumentTypeID,instrumentType,internalExchangeName,"
+        fields = ("instrumentId,internalSymbolFull,displayname,internalAssetClassId,internalAssetClassName,internalExchangeName,"
                   "isDelisted,isCurrentlyTradable,isBuyEnabled,isHiddenFromClient")
         out: dict[int, dict] = {}
         total = None

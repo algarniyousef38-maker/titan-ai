@@ -63,11 +63,12 @@ class FakeEtoro:
         return {10: "Crypto Currencies", 5: "Stocks"}
 
     def instruments(self):
-        rows = [{"instrumentId": i, "internalSymbolFull": s, "displayname": s, "instrumentTypeID": 10,
+        rows = [{"instrumentId": i, "internalSymbolFull": s, "displayname": s, "internalAssetClassId": 10,
                  "isCurrentlyTradable": True, "isBuyEnabled": True} for s, i in CRYPTO.items()]
-        rows.append({"instrumentId": 9, "internalSymbolFull": "AAPL", "displayname": "Apple", "instrumentTypeID": 5,
+        rows.append({"instrumentId": 9, "internalSymbolFull": "AAPL", "displayname": "Apple", "internalAssetClassId": 5,
                      "isCurrentlyTradable": False, "isBuyEnabled": True})
-        rows.append({"instrumentId": 10, "internalSymbolFull": "OLD", "instrumentTypeID": 5, "isDelisted": True})
+        rows.append({"instrumentId": 10, "internalSymbolFull": "OLD", "internalAssetClassId": 5, "isDelisted": True})
+        rows.append({"instrumentId": -100000})     # eToro really lists one entry with no symbol
         return rows, True
 
     def daily_bars(self, iid, count=1000):

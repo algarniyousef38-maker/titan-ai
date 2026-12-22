@@ -95,8 +95,9 @@ class EtoroService:
         counts: dict[str, dict] = {}
         rows, by_symbol = [], {}
         for x in items:
-            name = types.get(x.get("instrumentTypeID")) or x.get("instrumentType") or "?"
-            if x.get("isDelisted") or x.get("isHiddenFromClient"):
+            # The live search omits instrumentTypeID/instrumentType; the asset class carries the same ids.
+            name = types.get(x.get("internalAssetClassId")) or x.get("internalAssetClassName") or "?"
+            if x.get("isDelisted") or x.get("isHiddenFromClient") or not x.get("internalSymbolFull"):
                 continue
             cls = classify(name)
             c = counts.setdefault(name, {"cls": cls, "listed": 0, "tradable": 0})
