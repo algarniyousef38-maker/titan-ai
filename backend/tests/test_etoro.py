@@ -347,3 +347,25 @@ def test_api_needs_owner_and_has_no_trading_route(tmp_path):
         assert c.post(f"/api/etoro/{bad}", headers=h).status_code == 422
     entry = next(b for b in directory(rt) if b["key"] == "etoro")
     assert entry["mode"] == "PAPER" and entry["status"] == "not_configured"      # link not checked yet
+
+
+def test_carry_never_loses_more_than_everything():
+    ts = [datetime(2020, 1, 1, tzinfo=timezone.utc) + timedelta(days=i) for i in range(1500)]
+    px = [100.0 * 0.999 ** i for i in range(1500)]
+    m = strat.simulate([True] * 1500, ts, (px, px, px, px, px), 300, 1500, 0.0, 5.5, use_stops=False)
+    flat = [100.0 + (i % 2) for i in range(1500)]
+    f = strat.simulate([True] * 1500, ts, (flat, flat, flat, flat, flat), 300, 1500, 0.0, 5.5, use_stops=False)
+    assert -1 < m["return"] < -0.7 and m["max_drawdown"] <= 1
+    assert f["return"] == pytest.approx((1 - 5.5e-4) ** 1199 * flat[1499] / flat[300] - 1)
+
+
+def test_strategy_must_also_pass_in_the_market_we_can_trade():
+    def asset(win, loss):
+        m = {"trades": 50, "gross_win": win, "gross_loss": loss, "return": 0.1, "sharpe": 1.0, "max_drawdown": 0.1}
+        return {"strategies": {k: {"in_sample": m, "oos": m, "oos_2x_cost": m} for k in strat.STRATEGIES},
+                "buy_hold": {"sharpe": 0.0}}
+    a = {"SPY": asset(9.0, 1.0), "BTC": asset(0.9, 1.0)}
+    assert all(r["approved_for_paper"] for r in strat.scoreboard(a))
+    assert not any(r["approved_for_paper"] for r in strat.scoreboard(a, {"BTC"}))
+    assert not any(r["approved_for_paper"] for r in strat.scoreboard({"SPY": a["SPY"]}, {"BTC"}))
+    assert all(r["approved_for_paper"] for r in strat.scoreboard({"SPY": a["SPY"], "BTC": asset(2.0, 1.0)}, {"BTC"}))

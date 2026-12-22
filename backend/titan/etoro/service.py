@@ -154,7 +154,7 @@ class EtoroService:
         with ThreadPoolExecutor(4) as ex:
             done = list(ex.map(one, UNIVERSE))
         good = {a.etoro: r for a, r, _, e in done if e is None}
-        board = strat.scoreboard(good)
+        board = strat.scoreboard(good, {a.etoro for a in UNIVERSE if a.cls == "crypto"})
         assets = []
         for a, r, an, e in done:
             row = {"symbol": a.etoro, "ar": a.name_ar, "cls": a.cls, "error": e}

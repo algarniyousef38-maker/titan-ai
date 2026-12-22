@@ -78,7 +78,7 @@ def simulate(want: list[bool], ts: list, cols: tuple, start: int, end: int, cost
     def leave(px, j):
         nonlocal eq, pos
         days = max((ts[j] - ts[pos["j"]]).days, 0)
-        g = px * (1 - k) / (pos["px"] * (1 + k)) - 1 - carry_bps / 1e4 * days
+        g = px * (1 - k) / (pos["px"] * (1 + k)) * (1 - carry_bps / 1e4) ** days - 1
         eq *= 1 + g
         trades.append(g)
         pos = None
@@ -102,7 +102,7 @@ def simulate(want: list[bool], ts: list, cols: tuple, start: int, end: int, cost
         held += pos is not None
         if pos:
             days = max((ts[j] - ts[pos["j"]]).days, 0)
-            curve.append(eq * (1 + c[j] * (1 - k) / (pos["px"] * (1 + k)) - 1 - carry_bps / 1e4 * days))
+            curve.append(eq * c[j] * (1 - k) / (pos["px"] * (1 + k)) * (1 - carry_bps / 1e4) ** days)
         else:
             curve.append(eq)
     full = [1.0, *curve]
@@ -143,12 +143,15 @@ def evaluate_asset(bars, costs: tuple[float, float]) -> dict:
             "end": ts[-1].date().isoformat(), "strategies": out, "buy_hold": hold}
 
 
-def scoreboard(assets: dict[str, dict]) -> list[dict]:
-    """Pool every asset per strategy; approve for PAPER only when all criteria hold."""
+def scoreboard(assets: dict[str, dict], traded: set[str] | None = None) -> list[dict]:
+    """Pool every asset per strategy; approve for PAPER only when all criteria hold.
+
+    `traded`: the symbols the paper desk can actually trade. They must also pass on their own, so a
+    strategy that only works in markets we cannot trade is never adopted."""
     rows = []
     for key, (ar, _) in STRATEGIES.items():
-        def pool(seg):
-            ms = [a["strategies"][key][seg] for a in assets.values()]
+        def pool(seg, only=None):
+            ms = [a["strategies"][key][seg] for s, a in assets.items() if only is None or s in only]
             w, ls = sum(m["gross_win"] for m in ms), sum(m["gross_loss"] for m in ms)
             return {"trades": sum(m["trades"] for m in ms), "profit_factor": w / ls if ls else None,
                     "median_return": median(m["return"] for m in ms), "median_sharpe": median(m["sharpe"] for m in ms),
@@ -168,7 +171,14 @@ def scoreboard(assets: dict[str, dict]) -> list[dict]:
             fails.append("رابحة في نصف الأصول أو أقل")
         if oos["median_drawdown"] > MAX_DD:
             fails.append("التراجع الوسيط أكبر من الحد")
-        rows.append({"key": key, "ar": ar, "in_sample": _public(ins), "oos": _public(oos), "oos_2x_cost": _public(stress),
+        own = None
+        if traded is not None:
+            own = {}
+            if traded & set(assets):
+                own = {"oos": _public(pool("oos", traded)), "oos_2x_cost": _public(pool("oos_2x_cost", traded))}
+            if not own or (own["oos"]["profit_factor"] or 0) < MIN_PF or (own["oos_2x_cost"]["profit_factor"] or 0) < 1.0:
+                fails.append("لا تنجح في السوق المتاح للتداول الورقي وحده (العملات الرقمية)")
+        rows.append({"traded_market": own, "key": key, "ar": ar, "in_sample": _public(ins), "oos": _public(oos), "oos_2x_cost": _public(stress),
                      "beats_buy_hold": beat, "approved_for_paper": not fails, "fails": fails})
     return sorted(rows, key=lambda r: (r["approved_for_paper"], r["oos"]["profit_factor"] or 0), reverse=True)
 
