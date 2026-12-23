@@ -195,8 +195,8 @@ def answer(key: str, question: str, department: str | None, report: dict, stats:
         if not result.reply.strip():
             raise ValueError("empty executive reply")
     except Exception as exc:
-        log.exception("CEO answer failed")
-        raise CEOUnavailable(str(exc)) from None
+        log.warning("CEO answer failed")
+        raise CEOUnavailable("Executive answer unavailable") from None
 
     return {
         "reply": result.reply,
